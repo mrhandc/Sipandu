@@ -202,7 +202,7 @@ def approval_detail_view(request, pk):
                     f"📋 *Nomor Surat:* {surat.nomor_surat}\n"
                     f"📅 *Masa Berlaku:* {surat.tanggal_terbit.strftime('%d-%m-%Y')} s.d. {surat.tanggal_kadaluarsa.strftime('%d-%m-%Y')}\n\n"
                     f"Dokumen PDF resmi ber-QR Code dapat langsung Anda unduh melalui akun SIPANDU Anda.\n"
-                    f"_Pemerintah Desa Sukamaju_"
+                    f"_Pemerintah Desa Beru_"
                 )
             else:
                 wa_warga_msg = (
@@ -212,7 +212,7 @@ def approval_detail_view(request, pk):
                     f"Status: *{pengajuan.get_status_display()}*\n"
                     f"{'Catatan: ' + catatan if catatan else ''}\n\n"
                     f"Silakan periksa detailnya melalui portal SIPANDU.\n"
-                    f"_Pemerintah Desa Sukamaju_"
+                    f"_Pemerintah Desa Beru_"
                 )
             send_whatsapp_to_user(pengajuan.warga, wa_warga_msg)
 
@@ -349,7 +349,7 @@ def mode_b_verification_view(request, pk):
                 f"Status: *{pengajuan.get_status_display()}*\n"
                 f"Catatan RT/RW (via Admin): {catatan}\n\n"
                 f"Silakan periksa detailnya melalui portal SIPANDU.\n"
-                f"_Pemerintah Desa Sukamaju_"
+                f"_Pemerintah Desa Beru_"
             )
             send_whatsapp_to_user(pengajuan.warga, wa_warga_mode_b)
             send_whatsapp_to_role(

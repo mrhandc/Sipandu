@@ -30,7 +30,23 @@ def pengajuan_create_view(request):
 
     if request.method == 'POST':
         form = PengajuanCreateForm(request.POST, user=warga)
-        if form.is_valid():
+        selected_jenis_id = request.POST.get('jenis_surat')
+        selected_requirements = list(
+            Persyaratan.objects.filter(jenis_surat_id=selected_jenis_id).order_by('id')
+            if selected_jenis_id else []
+        )
+        missing_documents = [
+            requirement.nama_dokumen
+            for requirement in selected_requirements
+            if requirement.is_required and not request.FILES.get(f'dokumen_req_{requirement.pk}')
+        ]
+        form_is_valid = form.is_valid()
+        if missing_documents:
+            form.add_error(
+                'jenis_surat',
+                'Dokumen wajib belum diunggah: ' + ', '.join(missing_documents) + '.'
+            )
+        if form_is_valid and not missing_documents:
             pengajuan = form.save(commit=False)
             pengajuan.warga = warga
             pengajuan.wilayah = warga.wilayah
@@ -46,21 +62,38 @@ def pengajuan_create_view(request):
                 extra_data['penghasilan_bulanan'] = form.cleaned_data['penghasilan_bulanan']
             if form.cleaned_data.get('tanggungan'):
                 extra_data['tanggungan'] = form.cleaned_data['tanggungan']
+            for item in form.dynamic_fields:
+                definition = item['definition']
+                if definition.jenis_surat_id != pengajuan.jenis_surat_id:
+                    continue
+                value = form.cleaned_data.get(item['name'])
+                if value not in (None, '', False):
+                    extra_data[definition.kode] = value
             pengajuan.data_tambahan = extra_data
 
             # Validasi data & dokumen sistem (§11.2 Tahap 2) -> Status masuk ke antrian RT/RW
             pengajuan.status = Pengajuan.StatusPengajuan.MENUNGGU_RT_RW
             pengajuan.save()
 
-            # Upload Dokumen Lampiran yang diinputkan warga
+            # Upload Dokumen Lampiran yang diatur admin pada jenis surat.
             files = request.FILES
             for field_name, uploaded_file in files.items():
                 if field_name.startswith('dokumen_'):
                     try:
                         validate_doc_file(uploaded_file)
-                        doc_name = field_name.replace('dokumen_', '').replace('_', ' ').capitalize()
+                        requirement = None
+                        if field_name.startswith('dokumen_req_'):
+                            requirement_id = field_name.removeprefix('dokumen_req_')
+                            requirement = next(
+                                (item for item in selected_requirements if str(item.pk) == requirement_id),
+                                None,
+                            )
+                            if not requirement:
+                                continue
+                        doc_name = requirement.nama_dokumen if requirement else field_name.replace('dokumen_', '').replace('_', ' ').capitalize()
                         DokumenPengajuan.objects.create(
                             pengajuan=pengajuan,
+                            persyaratan=requirement,
                             nama_dokumen=doc_name,
                             file=uploaded_file
                         )
@@ -115,7 +148,7 @@ def pengajuan_create_view(request):
                 f"Keperluan: {pengajuan.keperluan}\n"
                 f"Status: *Menunggu Verifikasi Ketua RT/RW*.\n\n"
                 f"Anda dapat memantau perkembangan status permohonan secara real-time di portal SIPANDU.\n"
-                f"_Pemerintah Desa Sukamaju_"
+                f"_Pemerintah Desa Beru_"
             )
             send_whatsapp_to_user(warga, wa_warga)
 
@@ -124,10 +157,11 @@ def pengajuan_create_view(request):
     else:
         form = PengajuanCreateForm(user=warga)
 
-    persyaratan_list = Persyaratan.objects.select_related('jenis_surat')
+    persyaratan_list = Persyaratan.objects.select_related('jenis_surat').order_by('jenis_surat__nama', 'id')
     return render(request, 'pengajuan/pengajuan_create.html', {
         'form': form,
-        'persyaratan_list': persyaratan_list
+        'persyaratan_list': persyaratan_list,
+        'dynamic_groups': form.dynamic_groups,
     })
 
 
@@ -228,7 +262,7 @@ def pengajuan_revisi_view(request, pk):
                 f"Halo Bapak/Ibu *{request.user.get_full_name()}*,\n\n"
                 f"🔄 Perbaikan berkas permohonan *{pengajuan.jenis_surat.nama}* (#{pengajuan.id}) revisi ke-{pengajuan.jumlah_revisi} telah berhasil dikirim kembali.\n"
                 f"Status: Menunggu verifikasi ulang oleh petugas.\n"
-                f"_Pemerintah Desa Sukamaju_"
+                f"_Pemerintah Desa Beru_"
             )
             send_whatsapp_to_user(request.user, wa_warga_rev)
 
@@ -294,7 +328,7 @@ def pengajuan_batal_view(request, pk):
             f"Halo Bapak/Ibu *{request.user.get_full_name()}*,\n\n"
             f"❌ Permohonan surat *{pengajuan.jenis_surat.nama}* (#{pengajuan.id}) telah DIBATALKAN.\n"
             f"Alasan: {alasan}\n\n"
-            f"_Pemerintah Desa Sukamaju_"
+            f"_Pemerintah Desa Beru_"
         )
         send_whatsapp_to_user(request.user, wa_batal)
         send_whatsapp_to_role(

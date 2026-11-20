@@ -2,7 +2,7 @@ from django import forms
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 from apps.pengajuan.models import Pengajuan, DokumenPengajuan, Persyaratan
-from apps.surat.models import JenisSurat, Surat
+from apps.surat.models import JenisSurat, Surat, FormFieldSurat
 from apps.accounts.forms import validate_image_file
 
 
@@ -34,6 +34,55 @@ class PengajuanCreateForm(forms.ModelForm):
         self.user = kwargs.pop('user', None)
         super().__init__(*args, **kwargs)
         self.fields['jenis_surat'].queryset = JenisSurat.objects.filter(is_active=True)
+        self.dynamic_fields = []
+
+        # Semua field aktif dirender di halaman, lalu JavaScript hanya
+        # menampilkan field sesuai jenis surat yang dipilih. Dengan cara ini
+        # pilihan jenis surat dapat diganti tanpa memuat ulang halaman.
+        definitions = list(
+            FormFieldSurat.objects.filter(jenis_surat__is_active=True)
+            .select_related('jenis_surat')
+            .order_by('jenis_surat__nama', 'urutan', 'id')
+        )
+        for definition in definitions:
+            field_name = f'data_field_{definition.pk}'
+            field = self._build_dynamic_field(definition)
+            self.fields[field_name] = field
+            self.dynamic_fields.append({
+                'definition': definition,
+                'name': field_name,
+                'field': self[field_name],
+            })
+
+    @staticmethod
+    def _build_dynamic_field(definition):
+        common = {'required': False, 'label': definition.label, 'help_text': definition.petunjuk}
+        if definition.tipe == FormFieldSurat.FieldType.TEXTAREA:
+            return forms.CharField(widget=forms.Textarea(attrs={'class': 'form-control', 'rows': 3}), **common)
+        if definition.tipe == FormFieldSurat.FieldType.NUMBER:
+            return forms.CharField(widget=forms.NumberInput(attrs={'class': 'form-control'}), **common)
+        if definition.tipe == FormFieldSurat.FieldType.DATE:
+            return forms.DateField(widget=forms.DateInput(attrs={'class': 'form-control', 'type': 'date'}), **common)
+        if definition.tipe == FormFieldSurat.FieldType.SELECT:
+            choices = [('', 'Pilih salah satu')] + [(option, option) for option in definition.pilihan_list()]
+            return forms.ChoiceField(choices=choices, widget=forms.Select(attrs={'class': 'form-select'}), **common)
+        if definition.tipe == FormFieldSurat.FieldType.CHECKBOX:
+            return forms.BooleanField(widget=forms.CheckboxInput(attrs={'class': 'form-check-input'}), **common)
+        return forms.CharField(widget=forms.TextInput(attrs={'class': 'form-control'}), **common)
+
+    @property
+    def dynamic_groups(self):
+        groups = []
+        group_by_id = {}
+        for item in self.dynamic_fields:
+            jenis = item['definition'].jenis_surat
+            group = group_by_id.get(jenis.pk)
+            if group is None:
+                group = {'jenis': jenis, 'fields': []}
+                group_by_id[jenis.pk] = group
+                groups.append(group)
+            group['fields'].append(item)
+        return groups
 
     def clean(self):
         cleaned_data = super().clean()
@@ -54,6 +103,18 @@ class PengajuanCreateForm(forms.ModelForm):
                     f"(Nomor: {surat_aktif.nomor_surat}, Berlaku sampai: {surat_aktif.tanggal_kadaluarsa.strftime('%d-%m-%Y')}). "
                     f"Pengajuan surat sejenis tidak diizinkan selama surat sebelumnya masih aktif (§15.2)."
                 )
+
+        if jenis_surat:
+            for item in self.dynamic_fields:
+                definition = item['definition']
+                if definition.jenis_surat_id != jenis_surat.pk:
+                    continue
+                field_name = item['name']
+                value = cleaned_data.get(field_name)
+                if definition.wajib and (value is None or value is False or str(value).strip() == ''):
+                    self.add_error(field_name, f'{definition.label} wajib diisi.')
+                elif hasattr(value, 'isoformat'):
+                    cleaned_data[field_name] = value.isoformat()
 
         return cleaned_data
 

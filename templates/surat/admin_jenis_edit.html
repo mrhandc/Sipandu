@@ -1,0 +1,117 @@
+{% extends 'base.html' %}
+{% block title %}{% if jenis %}Edit{% else %}Buat{% endif %} Jenis Surat - SIPANDU{% endblock %}
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-xl-11">
+        <form method="post" id="jenisSuratForm">
+            {% csrf_token %}
+            <div class="card shadow-sm border-0 mb-4">
+                <div class="card-header bg-white py-3">
+                    <h5 class="fw-bold mb-1">{% if jenis %}Edit Jenis Surat{% else %}Buat Jenis Surat Baru{% endif %}</h5>
+                    <small class="text-muted">Atur informasi layanan yang terlihat oleh warga.</small>
+                </div>
+                <div class="card-body p-4">
+                    {% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}
+                    <div class="row g-3">
+                        {% for field in form %}
+                        <div class="{% if field.name == 'deskripsi' %}col-12{% else %}col-md-6{% endif %}">
+                            {% if field.name == 'is_active' %}
+                            <div class="form-check mt-4">{{ field }} <label class="form-check-label fw-semibold">{{ field.label }}</label></div>
+                            {% else %}
+                            <label class="form-label small fw-semibold">{{ field.label }}</label>
+                            {{ field }}
+                            {% endif %}
+                            {% if field.help_text %}<small class="text-muted d-block mt-1">{{ field.help_text }}</small>{% endif %}
+                            {% for error in field.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+
+            <div class="card shadow-sm border-0 mb-4">
+                <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+                    <div><h5 class="fw-bold mb-1"><i class="bi bi-ui-checks-grid text-primary me-2"></i>Data yang Diperlukan dari Warga</h5><small class="text-muted">Field ini akan menjadi pertanyaan otomatis pada formulir pengajuan.</small></div>
+                    <button type="button" class="btn btn-outline-primary btn-sm" data-add-row="field"><i class="bi bi-plus-lg me-1"></i>Tambah Data</button>
+                </div>
+                <div class="card-body p-4">
+                    {{ field_formset.management_form }}
+                    {% if field_formset.non_form_errors %}<div class="alert alert-danger">{{ field_formset.non_form_errors }}</div>{% endif %}
+                    <div id="fieldRows">
+                        {% for row in field_formset.forms %}
+                        <div class="dynamic-row border rounded p-3 mb-3" data-row-type="field">
+                            {{ row.id }}
+                            <div class="row g-2 align-items-end">
+                                <div class="col-md-2"><label class="form-label small">Kode</label>{{ row.kode }}</div>
+                                <div class="col-md-3"><label class="form-label small">Pertanyaan / Label</label>{{ row.label }}</div>
+                                <div class="col-md-2"><label class="form-label small">Tipe Jawaban</label>{{ row.tipe }}</div>
+                                <div class="col-md-3"><label class="form-label small">Petunjuk</label>{{ row.petunjuk }}</div>
+                                <div class="col-md-1"><label class="form-label small">Urutan</label>{{ row.urutan }}</div>
+                                <div class="col-md-1 text-center"><label class="form-label small d-block">Wajib</label>{{ row.wajib }}</div>
+                            </div>
+                            <div class="mt-2"><label class="form-label small">Pilihan (satu per baris, hanya untuk tipe Pilihan)</label>{{ row.pilihan }}</div>
+                            {% if row.DELETE %}<div class="form-check mt-2 text-danger small">{{ row.DELETE }} Hapus baris ini</div>{% endif %}
+                            {% for error in row.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+                        </div>
+                        {% endfor %}
+                    </div>
+                    <template id="fieldEmptyForm">{{ field_formset.empty_form.as_p }}</template>
+                    <div class="alert alert-info small mb-0"><i class="bi bi-lightbulb me-1"></i>Contoh: kode <code>nama_ayah</code>, label “Nama Ayah Kandung”, tipe “Teks singkat”, lalu centang Wajib.</div>
+                </div>
+            </div>
+
+            <div class="card shadow-sm border-0 mb-4">
+                <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+                    <div><h5 class="fw-bold mb-1"><i class="bi bi-paperclip text-primary me-2"></i>Dokumen Persyaratan</h5><small class="text-muted">Warga akan diminta mengunggah file sesuai daftar ini.</small></div>
+                    <button type="button" class="btn btn-outline-primary btn-sm" data-add-row="requirement"><i class="bi bi-plus-lg me-1"></i>Tambah Dokumen</button>
+                </div>
+                <div class="card-body p-4">
+                    {{ requirement_formset.management_form }}
+                    {% if requirement_formset.non_form_errors %}<div class="alert alert-danger">{{ requirement_formset.non_form_errors }}</div>{% endif %}
+                    <div id="requirementRows">
+                        {% for row in requirement_formset.forms %}
+                        <div class="dynamic-row border rounded p-3 mb-3" data-row-type="requirement">
+                            {{ row.id }}
+                            <div class="row g-2 align-items-end">
+                                <div class="col-md-4"><label class="form-label small">Nama Dokumen</label>{{ row.nama_dokumen }}</div>
+                                <div class="col-md-6"><label class="form-label small">Keterangan / Panduan</label>{{ row.keterangan }}</div>
+                                <div class="col-md-2 text-center"><label class="form-label small d-block">Wajib</label>{{ row.is_required }}</div>
+                            </div>
+                            {% if row.DELETE %}<div class="form-check mt-2 text-danger small">{{ row.DELETE }} Hapus baris ini</div>{% endif %}
+                            {% for error in row.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+                        </div>
+                        {% endfor %}
+                    </div>
+                    <template id="requirementEmptyForm">{{ requirement_formset.empty_form.as_p }}</template>
+                </div>
+            </div>
+
+            <div class="d-flex justify-content-between mb-4">
+                <a href="{% url 'surat:admin_jenis_list' %}" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i>Kembali</a>
+                <button class="btn btn-primary px-4"><i class="bi bi-save me-1"></i>Simpan Layanan dan Formulir</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    function addFormsetRow(type) {
+        const prefix = type === 'field' ? 'fields' : 'requirements';
+        const total = document.getElementById(`id_${prefix}-TOTAL_FORMS`);
+        const target = document.getElementById(type === 'field' ? 'fieldRows' : 'requirementRows');
+        const template = document.getElementById(type === 'field' ? 'fieldEmptyForm' : 'requirementEmptyForm');
+        const index = Number(total.value);
+        const wrapper = document.createElement('div');
+        wrapper.className = 'dynamic-row border rounded p-3 mb-3';
+        wrapper.dataset.rowType = type;
+        wrapper.innerHTML = template.innerHTML.replaceAll('__prefix__', index);
+        target.appendChild(wrapper);
+        total.value = index + 1;
+    }
+    document.querySelectorAll('[data-add-row]').forEach((button) => {
+        button.addEventListener('click', () => addFormsetRow(button.dataset.addRow));
+    });
+</script>
+{% endblock %}

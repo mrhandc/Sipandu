@@ -2,7 +2,7 @@ from datetime import timedelta
 from django.test import TestCase
 from django.utils import timezone
 from apps.accounts.models import CustomUser, Wilayah
-from apps.surat.models import JenisSurat, Surat
+from apps.surat.models import JenisSurat, Surat, FormFieldSurat
 from apps.pengajuan.models import Pengajuan
 from apps.pengajuan.forms import PengajuanCreateForm
 from apps.core.models import SystemConfig
@@ -71,3 +71,29 @@ class PengajuanBusinessLogicTest(TestCase):
             status=Pengajuan.StatusPengajuan.MENUNGGU_KEPALA_DESA
         )
         self.assertFalse(p_tidak_bisa.can_be_cancelled_by_warga)
+
+    def test_form_pengajuan_memuat_field_dinamis_dan_memvalidasi_field_wajib(self):
+        field = FormFieldSurat.objects.create(
+            jenis_surat=self.jenis_domisili,
+            kode='nama_ayah',
+            label='Nama Ayah Kandung',
+            tipe=FormFieldSurat.FieldType.TEXT,
+            wajib=True,
+        )
+        form = PengajuanCreateForm(
+            data={'jenis_surat': self.jenis_domisili.id, 'keperluan': 'Administrasi', f'data_field_{field.pk}': ''},
+            user=self.warga,
+        )
+        self.assertFalse(form.is_valid())
+        self.assertIn('wajib diisi', str(form.errors))
+
+        form = PengajuanCreateForm(
+            data={
+                'jenis_surat': self.jenis_domisili.id,
+                'keperluan': 'Administrasi',
+                f'data_field_{field.pk}': 'Bapak Penguji',
+            },
+            user=self.warga,
+        )
+        self.assertTrue(form.is_valid())
+        self.assertEqual(form.cleaned_data[f'data_field_{field.pk}'], 'Bapak Penguji')

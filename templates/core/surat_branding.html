@@ -1,0 +1,33 @@
+{% extends 'base.html' %}
+{% block title %}Logo & Tanda Tangan Surat - SIPANDU{% endblock %}
+{% block content %}
+<div class="row justify-content-center"><div class="col-xl-9"><div class="card shadow-sm border-0">
+    <div class="card-header bg-white"><h5 class="fw-bold mb-1"><i class="bi bi-pen text-primary me-2"></i>Pengaturan Kop dan Tanda Tangan Surat</h5><small class="text-muted">Atur logo, TTD, stempel, atau QR tanda tangan pemerintah untuk surat baru.</small></div>
+    <div class="card-body p-4">
+        <form method="post" enctype="multipart/form-data" data-draft-key="sipandu-branding-draft">
+            {% csrf_token %}
+            <div class="row g-3">
+                {% for field in form %}
+                <div class="{% if field.name == 'alamat_kantor' %}col-12{% else %}col-md-6{% endif %}">
+                    <label class="form-label small fw-semibold">{{ field.label }}</label>
+                    {{ field }}
+                    {% if field.help_text %}<small class="text-muted d-block">{{ field.help_text }}</small>{% endif %}
+                    {% for error in field.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+                    {% if field.value and field.name in 'logo_kiri logo_kanan ttd_kades stempel qr_ttd_pemerintah' %}<small class="text-success d-block mt-1">File tersimpan</small>{% endif %}
+                </div>
+                {% endfor %}
+            </div>
+            <div class="alert alert-info small mt-4">
+                <div><i class="bi bi-info-circle me-1"></i><strong>Penggunaan pada surat:</strong></div>
+                <ul class="mb-0 mt-1">
+                    <li>Logo kiri/kanan tampil pada kop surat.</li>
+                    <li>TTD dan stempel tampil pada area tanda tangan.</li>
+                    <li>QR tanda tangan pemerintah tampil sebagai alternatif tanda tangan elektronik.</li>
+                    <li>QR verifikasi keaslian surat dibuat otomatis oleh sistem; tidak memakai QR lambang.</li>
+                </ul>
+            </div>
+            <div class="d-flex justify-content-between mt-3"><a href="{% url 'core:dashboard' %}" class="btn btn-outline-secondary">Kembali</a><button class="btn btn-primary"><i class="bi bi-save me-1"></i>Simpan Pengaturan</button></div>
+        </form>
+    </div>
+</div></div></div>
+{% endblock %}

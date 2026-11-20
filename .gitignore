@@ -27,6 +27,10 @@ staticfiles/
 media/*
 !media/.gitkeep
 
+# Local OCR samples can contain identity data and must never be committed.
+tmp/ktp_samples/
+tmp/paddlex_cache/
+
 # Test and coverage artifacts
 .coverage
 .coverage.*

@@ -161,7 +161,10 @@
                                 </a>
                                 <ul class="dropdown-menu shadow border-0">
                                     <li><a class="dropdown-item" href="{% url 'accounts:admin_verifikasi_list' %}"><i class="bi bi-person-check me-2"></i> Verifikasi KTP & Wajah</a></li>
+                                    <li><a class="dropdown-item" href="{% url 'accounts:admin_user_list' %}"><i class="bi bi-people me-2"></i> Kelola Data Pengguna</a></li>
                                     <li><a class="dropdown-item" href="{% url 'surat:admin_daftar_surat' %}"><i class="bi bi-award me-2"></i> Kelola Surat & Pengecualian</a></li>
+                                    <li><a class="dropdown-item" href="{% url 'surat:admin_jenis_list' %}"><i class="bi bi-file-earmark-plus me-2"></i> Kelola Jenis Surat</a></li>
+                                    <li><a class="dropdown-item" href="{% url 'core:surat_branding' %}"><i class="bi bi-image me-2"></i> Logo & TTD Surat</a></li>
                                     <li><a class="dropdown-item" href="{% url 'core:system_config' %}"><i class="bi bi-sliders me-2"></i> SYSTEM_CONFIG</a></li>
                                     <li><a class="dropdown-item" href="{% url 'core:whatsapp_test' %}"><i class="bi bi-whatsapp me-2 text-success"></i> WhatsApp Gateway (Fonnte)</a></li>
                                     <li><a class="dropdown-item" href="{% url 'core:audit_log_list' %}"><i class="bi bi-clock-history me-2"></i> Audit Trail Log</a></li>
@@ -212,6 +215,7 @@
                                 {% if user.is_warga %}
                                     <li><a class="dropdown-item py-2" href="{% url 'accounts:status_akun' %}"><i class="bi bi-person-vcard me-2"></i> Status Akun & KTP</a></li>
                                 {% endif %}
+                                <li><a class="dropdown-item py-2" href="{% url 'accounts:profile' %}"><i class="bi bi-person-gear me-2"></i> Ubah Email & WhatsApp</a></li>
                                 <li><a class="dropdown-item py-2 text-danger" href="{% url 'accounts:logout' %}"><i class="bi bi-box-arrow-right me-2"></i> Keluar (Logout)</a></li>
                             </ul>
                         </li>
@@ -272,6 +276,53 @@
 
     <!-- Bootstrap 5 JS Bundle -->
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+    // Menyimpan field non-sensitif pada form yang memiliki upload. File input
+    // tidak disimpan karena browser melarang pemulihan file secara otomatis.
+    document.querySelectorAll('form[data-draft-key]').forEach((form) => {
+        const key = form.dataset.draftKey;
+        const savedAtKey = `${key}-at`;
+        const maxAge = 30 * 60 * 1000;
+        const fields = Array.from(form.querySelectorAll('input, textarea, select')).filter((field) =>
+            field.name && field.type !== 'file' && field.type !== 'password' && field.name !== 'csrfmiddlewaretoken'
+        );
+        const restore = () => {
+            try {
+                const savedAt = Number(sessionStorage.getItem(savedAtKey) || 0);
+                const data = JSON.parse(sessionStorage.getItem(key) || '{}');
+                if (!savedAt || Date.now() - savedAt > maxAge) {
+                    sessionStorage.removeItem(key);
+                    sessionStorage.removeItem(savedAtKey);
+                    return;
+                }
+                fields.forEach((field) => {
+                    const saved = data[field.name];
+                    if (!saved) return;
+                    if (field.type === 'checkbox' || field.type === 'radio') field.checked = Boolean(saved.checked);
+                    else field.value = saved.value ?? '';
+                });
+            } catch (error) {
+                sessionStorage.removeItem(key);
+                sessionStorage.removeItem(savedAtKey);
+            }
+        };
+        const save = () => {
+            const data = {};
+            fields.forEach((field) => {
+                data[field.name] = {value: field.value, checked: field.checked};
+            });
+            try {
+                sessionStorage.setItem(key, JSON.stringify(data));
+                sessionStorage.setItem(savedAtKey, String(Date.now()));
+            } catch (error) { /* storage may be unavailable */ }
+        };
+        restore();
+        fields.forEach((field) => {
+            field.addEventListener('input', save);
+            field.addEventListener('change', save);
+        });
+    });
+    </script>
     {% block extra_js %}{% endblock %}
 </body>
 </html>

@@ -7,6 +7,7 @@ from apps.accounts.models import CustomUser, VerifikasiAkun, Wilayah
 from apps.pengajuan.models import Pengajuan
 from apps.surat.models import Surat, JenisSurat
 from apps.core.models import SystemConfig, Notifikasi, AuditLog
+from apps.core.forms import SuratBrandingForm
 from apps.accounts.decorators import admin_required, petugas_required
 
 
@@ -152,6 +153,22 @@ def system_config_view(request):
         return redirect('core:system_config')
 
     return render(request, 'core/system_config.html', {'configs': configs})
+
+
+@admin_required
+def surat_branding_view(request):
+    from apps.core.models import SuratBranding
+    instance = SuratBranding.get_solo()
+    if request.method == 'POST':
+        form = SuratBrandingForm(request.POST, request.FILES, instance=instance)
+        if form.is_valid():
+            form.save()
+            AuditLog.objects.create(actor=request.user, action='UPDATE_SURAT_BRANDING', module='surat', details='Admin memperbarui logo, QR, tanda tangan, atau kop surat.', ip_address=request.META.get('REMOTE_ADDR', ''))
+            messages.success(request, 'Branding surat berhasil disimpan.')
+            return redirect('core:surat_branding')
+    else:
+        form = SuratBrandingForm(instance=instance)
+    return render(request, 'core/surat_branding.html', {'form': form, 'branding': instance})
 
 
 @admin_required

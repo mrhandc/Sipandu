@@ -5,9 +5,15 @@ from django.http import HttpResponse, Http404, FileResponse
 from django.contrib import messages
 from django.utils import timezone
 from django.conf import settings
+from django.views.decorators.http import require_POST
 from apps.surat.models import Surat, JenisSurat
 from apps.accounts.decorators import warga_required, admin_required, petugas_required
 from apps.core.models import AuditLog
+from apps.surat.forms import (
+    JenisSuratForm,
+    FormFieldSuratFormSet,
+    PersyaratanSuratFormSet,
+)
 
 
 def verifikasi_publik_view(request, uuid):
@@ -62,6 +68,54 @@ def admin_daftar_surat_view(request):
     return render(request, 'surat/admin_daftar_surat.html', {
         'surat_list': surat_list
     })
+
+
+@admin_required
+def admin_jenis_list_view(request):
+    jenis_list = JenisSurat.objects.prefetch_related('form_fields', 'daftar_persyaratan').order_by('nama')
+    return render(request, 'surat/admin_jenis_list.html', {'jenis_list': jenis_list})
+
+
+@admin_required
+def admin_jenis_edit_view(request, pk=None):
+    jenis = get_object_or_404(JenisSurat, pk=pk) if pk else None
+    form_instance = jenis or JenisSurat()
+    if request.method == 'POST':
+        form = JenisSuratForm(request.POST, instance=jenis)
+        field_formset = FormFieldSuratFormSet(request.POST, instance=form_instance, prefix='fields')
+        requirement_formset = PersyaratanSuratFormSet(request.POST, instance=form_instance, prefix='requirements')
+        if form.is_valid() and field_formset.is_valid() and requirement_formset.is_valid():
+            saved = form.save()
+            field_formset.instance = saved
+            field_formset.save()
+            requirement_formset.instance = saved
+            requirement_formset.save()
+            AuditLog.objects.create(actor=request.user, action='UPDATE_JENIS_SURAT', module='surat', details=f'Admin menyimpan jenis surat {saved.kode}.', ip_address=request.META.get('REMOTE_ADDR', ''))
+            messages.success(request, 'Jenis surat, data formulir, dan persyaratan berhasil disimpan.')
+            return redirect('surat:admin_jenis_list')
+    else:
+        form = JenisSuratForm(instance=jenis)
+        field_formset = FormFieldSuratFormSet(instance=form_instance, prefix='fields')
+        requirement_formset = PersyaratanSuratFormSet(instance=form_instance, prefix='requirements')
+    return render(request, 'surat/admin_jenis_edit.html', {
+        'form': form,
+        'jenis': jenis,
+        'field_formset': field_formset,
+        'requirement_formset': requirement_formset,
+    })
+
+
+@admin_required
+@require_POST
+def admin_jenis_delete_view(request, pk):
+    jenis = get_object_or_404(JenisSurat, pk=pk)
+    if jenis.surat_diterbitkan.exists() or jenis.pengajuan_list.exists():
+        messages.error(request, 'Jenis surat yang sudah dipakai tidak dapat dihapus. Nonaktifkan saja.')
+    else:
+        AuditLog.objects.create(actor=request.user, action='DELETE_JENIS_SURAT', module='surat', details=f'Admin menghapus jenis surat {jenis.kode}.', ip_address=request.META.get('REMOTE_ADDR', ''))
+        jenis.delete()
+        messages.success(request, 'Jenis surat berhasil dihapus.')
+    return redirect('surat:admin_jenis_list')
 
 
 @admin_required

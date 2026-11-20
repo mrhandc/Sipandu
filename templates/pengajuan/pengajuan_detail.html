@@ -176,9 +176,9 @@
                             {% endif %}
                             {% if h.lampiran_bukti %}
                                 <div class="mt-1">
-                                    <a href="{{ h.lampiran_bukti.url }}" target="_blank" class="badge bg-info text-dark text-decoration-none">
+                                    <button type="button" class="badge bg-info text-dark border-0" data-bs-toggle="modal" data-bs-target="#previewModeBWarga{{ h.pk }}">
                                         <i class="bi bi-paperclip"></i> Bukti Komunikasi Mode B
-                                    </a>
+                                    </button>
                                 </div>
                             {% endif %}
                         </div>
@@ -190,4 +190,6 @@
         </div>
     </div>
 </div>
+{% for h in history_list %}{% if h.lampiran_bukti %}<div class="modal fade" id="previewModeBWarga{{ h.pk }}" tabindex="-1" aria-labelledby="previewModeBWargaLabel{{ h.pk }}" aria-hidden="true"><div class="modal-dialog modal-xl modal-dialog-centered"><div class="modal-content"><div class="modal-header"><h5 class="modal-title" id="previewModeBWargaLabel{{ h.pk }}">Bukti Komunikasi Mode B</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button></div><div class="modal-body text-center bg-light p-2">{% if '.pdf' in h.lampiran_bukti.name|lower %}<iframe src="{{ h.lampiran_bukti.url }}" style="width:100%;height:75vh;border:0" title="Pratinjau bukti Mode B"></iframe>{% else %}<img src="{{ h.lampiran_bukti.url }}" class="img-fluid" style="max-height:75vh;object-fit:contain" alt="Bukti Komunikasi Mode B">{% endif %}</div><div class="modal-footer"><a href="{{ h.lampiran_bukti.url }}" class="btn btn-outline-primary" download><i class="bi bi-download me-1"></i>Unduh</a><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Tutup</button></div></div></div></div>{% endif %}{% endfor %}
+<script>sessionStorage.removeItem('sipandu-pengajuan-draft'); sessionStorage.removeItem('sipandu-pengajuan-revisi-{{ pengajuan.id }}');</script>
 {% endblock %}

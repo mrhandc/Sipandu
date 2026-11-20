@@ -24,6 +24,53 @@ class JenisSurat(models.Model):
         return f"{self.nama} ({self.kode})"
 
 
+class FormFieldSurat(models.Model):
+    """Field data tambahan yang tampil pada formulir pengajuan warga."""
+
+    class FieldType(models.TextChoices):
+        TEXT = 'text', 'Teks singkat'
+        TEXTAREA = 'textarea', 'Teks panjang'
+        NUMBER = 'number', 'Angka'
+        DATE = 'date', 'Tanggal'
+        SELECT = 'select', 'Pilihan'
+        CHECKBOX = 'checkbox', 'Ya/Tidak'
+
+    jenis_surat = models.ForeignKey(
+        JenisSurat,
+        on_delete=models.CASCADE,
+        related_name='form_fields'
+    )
+    kode = models.SlugField(
+        max_length=50,
+        verbose_name='Kode field',
+        help_text='Contoh: nama_ayah. Gunakan huruf kecil, angka, dan garis bawah.'
+    )
+    label = models.CharField(max_length=150, verbose_name='Pertanyaan / Label')
+    tipe = models.CharField(max_length=20, choices=FieldType.choices, default=FieldType.TEXT)
+    petunjuk = models.CharField(max_length=255, blank=True, verbose_name='Petunjuk pengisian')
+    pilihan = models.TextField(
+        blank=True,
+        verbose_name='Pilihan (satu per baris)',
+        help_text='Diisi khusus tipe Pilihan, misalnya: Menikah lalu Belum Menikah.'
+    )
+    wajib = models.BooleanField(default=False, verbose_name='Wajib diisi')
+    urutan = models.PositiveIntegerField(default=1, verbose_name='Urutan tampilan')
+
+    class Meta:
+        ordering = ['urutan', 'id']
+        verbose_name = 'Field Formulir Surat'
+        verbose_name_plural = 'Field Formulir Surat'
+        constraints = [
+            models.UniqueConstraint(fields=['jenis_surat', 'kode'], name='unique_form_field_per_jenis_surat')
+        ]
+
+    def pilihan_list(self):
+        return [item.strip() for item in self.pilihan.splitlines() if item.strip()]
+
+    def __str__(self):
+        return f'{self.jenis_surat.kode}: {self.label}'
+
+
 class LetterNumberSequence(models.Model):
     """
     Penomoran Surat Concurrency-Safe (§20).

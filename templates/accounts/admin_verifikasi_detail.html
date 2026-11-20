@@ -10,37 +10,33 @@
 </div>
 
 <div class="row g-4">
-    <!-- Kolom Dokumen Visual: KTP & Wajah (§10.1) -->
+    <!-- Kolom Bukti Kamera: Scan KTP & Face Recognition (§10.1) -->
     <div class="col-lg-7">
         <div class="card shadow-sm border-0 mb-4">
             <div class="card-header bg-white py-3">
-                <h6 class="fw-bold mb-0 text-primary"><i class="bi bi-person-bounding-box me-2"></i> Perbandingan Visual KTP & Foto Wajah</h6>
+                <h6 class="fw-bold mb-0 text-primary"><i class="bi bi-person-bounding-box me-2"></i> Pemeriksaan Scan KTP & Face Recognition</h6>
             </div>
             <div class="card-body p-3">
                 <div class="row g-3">
                     <div class="col-md-6 text-center">
                         <div class="p-2 border rounded bg-light mb-2">
-                            <span class="badge bg-secondary mb-2 d-inline-block">Foto KTP Pemohon</span>
+                            <span class="badge bg-secondary mb-2 d-inline-block">Hasil Scan KTP</span>
                             <div class="ratio ratio-4x3 bg-white border rounded overflow-hidden">
                                 <img src="{{ item.foto_ktp.url }}" alt="Foto KTP" class="img-fluid object-fit-contain p-1">
                             </div>
                             <div class="mt-2">
-                                <a href="{{ item.foto_ktp.url }}" target="_blank" class="btn btn-sm btn-outline-primary">
-                                    <i class="bi bi-arrows-fullscreen me-1"></i> Perbesar KTP
-                                </a>
+                                <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#previewKtp"><i class="bi bi-arrows-fullscreen me-1"></i> Lihat KTP</button>
                             </div>
                         </div>
                     </div>
                     <div class="col-md-6 text-center">
                         <div class="p-2 border rounded bg-light mb-2">
-                            <span class="badge bg-secondary mb-2 d-inline-block">Foto Wajah (Selfie)</span>
+                            <span class="badge bg-secondary mb-2 d-inline-block">Hasil Face Recognition</span>
                             <div class="ratio ratio-4x3 bg-white border rounded overflow-hidden">
                                 <img src="{{ item.foto_wajah.url }}" alt="Foto Wajah" class="img-fluid object-fit-contain p-1">
                             </div>
                             <div class="mt-2">
-                                <a href="{{ item.foto_wajah.url }}" target="_blank" class="btn btn-sm btn-outline-primary">
-                                    <i class="bi bi-arrows-fullscreen me-1"></i> Perbesar Foto Wajah
-                                </a>
+                                <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#previewWajah"><i class="bi bi-arrows-fullscreen me-1"></i> Lihat Foto Wajah</button>
                             </div>
                         </div>
                     </div>
@@ -48,8 +44,8 @@
 
                 <div class="alert alert-warning small mt-3 mb-0">
                     <i class="bi bi-lightbulb me-1"></i> <strong>Instruksi Verifikator:</strong>
-                    Pastikan nama dan 16 digit NIK pada foto KTP sesuai dengan data input sistem.
-                    Bandingkan kecocokan wajah pada KTP dengan foto selfie pemohon (§10.1 PRD).
+                    Pastikan nama dan 16 digit NIK pada hasil scan KTP sesuai dengan data input sistem.
+                    Bandingkan kecocokan wajah pada KTP dengan hasil face recognition pemohon (§10.1 PRD).
                 </div>
             </div>
         </div>
@@ -130,4 +126,6 @@
         </div>
     </div>
 </div>
+<div class="modal fade" id="previewKtp" tabindex="-1"><div class="modal-dialog modal-xl modal-dialog-centered"><div class="modal-content"><div class="modal-header"><h5 class="modal-title">Foto KTP - {{ item.user.get_full_name|default:item.user.username }}</h5><button class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body text-center bg-dark"><img src="{{ item.foto_ktp.url }}" class="img-fluid" style="max-height:78vh;object-fit:contain" alt="Foto KTP"></div></div></div></div>
+<div class="modal fade" id="previewWajah" tabindex="-1"><div class="modal-dialog modal-xl modal-dialog-centered"><div class="modal-content"><div class="modal-header"><h5 class="modal-title">Foto Wajah - {{ item.user.get_full_name|default:item.user.username }}</h5><button class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body text-center bg-dark"><img src="{{ item.foto_wajah.url }}" class="img-fluid" style="max-height:78vh;object-fit:contain" alt="Foto Wajah"></div></div></div></div>
 {% endblock %}

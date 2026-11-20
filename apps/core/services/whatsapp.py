@@ -11,6 +11,12 @@ logger = logging.getLogger(__name__)
 FONNTE_ENDPOINT = "https://api.fonnte.com/send"
 
 
+def _safe_message_preview(message: str) -> str:
+    if 'Kode reset kata sandi' in message:
+        return 'Pesan reset kata sandi (OTP disamarkan).'
+    return message[:60] + ('...' if len(message) > 60 else '')
+
+
 def normalize_phone_number(phone_raw: str) -> str:
     """
     Normalisasi nomor telepon Indonesia ke format standar:
@@ -50,7 +56,7 @@ def send_whatsapp_message(target_phone: str, message: str, user=None) -> tuple[b
     Returns: (is_success, detail_response)
     """
     if not is_fonnte_enabled():
-        logger.info(f"[WA DISABLED] Pesan ke {target_phone}: {message[:60]}...")
+        logger.info(f"[WA DISABLED] Pesan ke {target_phone}: {_safe_message_preview(message)}")
         return False, "Notifikasi WhatsApp nonaktif (FONNTE_ENABLED=False)"
 
     token = get_fonnte_token()
@@ -61,13 +67,13 @@ def send_whatsapp_message(target_phone: str, message: str, user=None) -> tuple[b
 
     # Jika token belum disetel di SYSTEM_CONFIG / .env
     if not token or token == "YOUR_FONNTE_TOKEN_HERE":
-        log_msg = f"[SIMULASI WA FONNTE] Token belum disetel. Pesan ke {normalized_phone}: {message[:120]}..."
+        log_msg = f"[SIMULASI WA FONNTE] Token belum disetel. Pesan ke {normalized_phone}: {_safe_message_preview(message)}"
         logger.warning(log_msg)
         AuditLog.objects.create(
             actor=user,
             action="WHATSAPP_SIMULATED",
             module="notification",
-            details=f"Nomor: {normalized_phone} | Token Fonnte belum disetel di SYSTEM_CONFIG | Pesan: {message[:100]}..."
+            details=f"Nomor: {normalized_phone} | Token Fonnte belum disetel di SYSTEM_CONFIG | Pesan: {_safe_message_preview(message)}"
         )
         return False, "Token Fonnte belum dikonfigurasi di SYSTEM_CONFIG."
 

@@ -19,7 +19,7 @@
             </div>
 
             <div class="card-body p-4">
-                <form method="post" enctype="multipart/form-data" id="pengajuanForm">
+                <form method="post" enctype="multipart/form-data" id="pengajuanForm" data-draft-key="sipandu-pengajuan-draft">
                     {% csrf_token %}
 
                     {% if form.non_field_errors %}
@@ -44,6 +44,27 @@
                         <small class="text-muted d-block mt-1">Contoh: "Persyaratan beasiswa kuliah", "Pengajuan KUR BRI", "Persyaratan mutasi kerja", dsb.</small>
                         {% if form.keperluan.errors %}<div class="text-danger small">{{ form.keperluan.errors.0 }}</div>{% endif %}
                     </div>
+
+                    {% if dynamic_groups %}
+                    <div id="dynamic-data-section" class="p-3 border rounded bg-light mb-4 d-none">
+                        <h6 class="fw-bold text-primary mb-1"><i class="bi bi-ui-checks-grid me-1"></i> Data yang Diperlukan</h6>
+                        <p class="text-muted small mb-3">Isi data sesuai jenis surat yang dipilih.</p>
+                        {% for group in dynamic_groups %}
+                        <div class="dynamic-data-group row g-3 d-none" data-jenis-id="{{ group.jenis.pk }}">
+                            {% for item in group.fields %}
+                            <div class="col-md-6">
+                                <label class="form-label small fw-semibold" for="{{ item.field.id_for_label }}">
+                                    {{ item.definition.label }}{% if item.definition.wajib %} <span class="text-danger">*</span>{% endif %}
+                                </label>
+                                {{ item.field }}
+                                {% if item.definition.petunjuk %}<small class="text-muted d-block mt-1">{{ item.definition.petunjuk }}</small>{% endif %}
+                                {% for error in item.field.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+                            </div>
+                            {% endfor %}
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% endif %}
 
                     <!-- Kolom Tambahan Khusus SKU -->
                     <div id="section-sku" class="p-3 border rounded bg-light mb-4" style="display: none;">
@@ -80,6 +101,25 @@
                         <h6 class="fw-bold text-primary mb-2"><i class="bi bi-paperclip me-1"></i> Unggah Dokumen Lampiran Pendukung (§5.1)</h6>
                         <p class="text-muted small mb-3">Format file yang didukung: PDF, JPG, PNG (Maks. 2MB per file).</p>
 
+                        {% if persyaratan_list %}
+                        <div id="dynamic-document-section">
+                            <div id="document-selection-hint" class="alert alert-info small py-2 mb-3">
+                                <i class="bi bi-info-circle me-1"></i> Pilih jenis surat untuk menampilkan dokumen yang sesuai. Daftar dokumen tetap ditampilkan agar tidak ada persyaratan yang terlewat.
+                            </div>
+                            {% for requirement in persyaratan_list %}
+                            <div class="dynamic-document-row mb-3 d-none" data-jenis-id="{{ requirement.jenis_surat_id }}">
+                                <label class="form-label small fw-semibold">
+                                    {{ requirement.nama_dokumen }}{% if requirement.is_required %} <span class="text-danger">*</span>{% endif %}
+                                </label>
+                                <input type="file" name="dokumen_req_{{ requirement.pk }}" class="form-control" accept=".pdf,image/*" {% if requirement.is_required %}data-required="true"{% endif %}>
+                                {% if requirement.keterangan %}<small class="text-muted">{{ requirement.keterangan }}</small>{% endif %}
+                            </div>
+                            {% endfor %}
+                            <div id="no-document-requirement" class="alert alert-light border small d-none">Jenis surat ini tidak memerlukan lampiran tambahan.</div>
+                        </div>
+                        {% else %}
+                        <div id="legacy-document-section">
+
                         <div class="mb-3">
                             <label class="form-label small fw-semibold">1. Kartu Tanda Penduduk (KTP) Pemohon <span class="text-danger">*</span></label>
                             <input type="file" name="dokumen_ktp" class="form-control" accept=".pdf,image/*" required>
@@ -100,6 +140,8 @@
                             <label class="form-label small fw-semibold">4. Foto Tempat Usaha / Produk (Khusus SKU)</label>
                             <input type="file" name="dokumen_foto_usaha" class="form-control" accept="image/*">
                         </div>
+                        </div>
+                        {% endif %}
                     </div>
 
                     <div class="d-flex justify-content-between align-items-center pt-3 border-top">
@@ -123,22 +165,47 @@
     const secSku = document.getElementById('section-sku');
     const secSktm = document.getElementById('section-sktm');
     const docUsaha = document.getElementById('doc-usaha-box');
+    const dynamicDataSection = document.getElementById('dynamic-data-section');
+    const dynamicDataGroups = Array.from(document.querySelectorAll('.dynamic-data-group'));
+    const dynamicDocumentRows = Array.from(document.querySelectorAll('.dynamic-document-row'));
+    const noDocumentRequirement = document.getElementById('no-document-requirement');
+    const documentSelectionHint = document.getElementById('document-selection-hint');
 
     function toggleExtraFields() {
-        const text = selectSurat.options[selectSurat.selectedIndex].text.toUpperCase();
+        if (!selectSurat) return;
+        const selectedId = selectSurat.value;
+        const text = selectedId ? selectSurat.options[selectSurat.selectedIndex].text.toUpperCase() : '';
         if (text.includes('USAHA') || text.includes('SKU')) {
             secSku.style.display = 'block';
-            docUsaha.style.display = 'block';
+            if (docUsaha) docUsaha.style.display = 'block';
             secSktm.style.display = 'none';
         } else if (text.includes('TIDAK MAMPU') || text.includes('SKTM')) {
             secSktm.style.display = 'block';
             secSku.style.display = 'none';
-            docUsaha.style.display = 'none';
+            if (docUsaha) docUsaha.style.display = 'none';
         } else {
             secSku.style.display = 'none';
             secSktm.style.display = 'none';
-            docUsaha.style.display = 'none';
+            if (docUsaha) docUsaha.style.display = 'none';
         }
+
+        let visibleData = 0;
+        dynamicDataGroups.forEach((group) => {
+            const visible = group.dataset.jenisId === selectedId;
+            group.classList.toggle('d-none', !visible);
+            if (visible) visibleData += 1;
+        });
+        if (dynamicDataSection) dynamicDataSection.classList.toggle('d-none', visibleData === 0);
+
+        let visibleDocuments = 0;
+        dynamicDocumentRows.forEach((row) => {
+            const visible = Boolean(selectedId) && row.dataset.jenisId === selectedId;
+            row.classList.toggle('d-none', !visible);
+            row.querySelector('input').disabled = !visible;
+            if (visible) visibleDocuments += 1;
+        });
+        if (noDocumentRequirement) noDocumentRequirement.classList.toggle('d-none', !selectedId || visibleDocuments !== 0);
+        if (documentSelectionHint) documentSelectionHint.classList.toggle('d-none', Boolean(selectedId));
     }
 
     if (selectSurat) {

@@ -9,9 +9,9 @@ def system_context(request):
         recent_notifications = Notifikasi.objects.filter(user=request.user)[:5]
 
     return {
-        'SYSTEM_NAMA_DESA': SystemConfig.get_value('NAMA_DESA', 'Desa Sukamaju'),
-        'SYSTEM_KECAMATAN': SystemConfig.get_value('KECAMATAN', 'Kecamatan Wonosari'),
-        'SYSTEM_KABUPATEN': SystemConfig.get_value('KABUPATEN', 'Kabupaten Malang'),
+        'SYSTEM_NAMA_DESA': SystemConfig.get_value('NAMA_DESA', 'Desa Beru'),
+        'SYSTEM_KECAMATAN': SystemConfig.get_value('KECAMATAN', 'Kecamatan Sarirejo'),
+        'SYSTEM_KABUPATEN': SystemConfig.get_value('KABUPATEN', 'Kabupaten Lamongan'),
         'unread_notifications_count': unread_count,
         'recent_notifications': recent_notifications,
     }

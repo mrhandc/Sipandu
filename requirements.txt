@@ -6,3 +6,8 @@ Pillow>=10.2.0
 reportlab>=4.1.0
 qrcode[pil]>=7.4.2
 requests>=2.31.0
+# Pin OCR runtime/model-selection behavior for reproducible CPU results.
+numpy<2.4
+paddlepaddle==3.3.1
+paddleocr==3.7.0
+paddlex==3.7.2

@@ -1,0 +1,181 @@
+{% extends 'base.html' %}
+{% block title %}{% if kind == 'ktp' %}Scan KTP{% else %}Face Recognition{% endif %} - SIPANDU{% endblock %}
+{% block content %}
+<div class="container-fluid px-3 px-md-5 py-4">
+    {% csrf_token %}
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <a href="{% url 'accounts:register' %}" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i> Kembali ke Pendaftaran</a>
+        <span class="badge bg-primary-subtle text-primary px-3 py-2">Verifikasi Identitas</span>
+    </div>
+    <div class="card border-0 shadow-sm camera-page-card">
+        <div class="card-body p-3 p-md-4">
+            <div class="text-center mb-3">
+                <i class="bi {% if kind == 'ktp' %}bi-card-heading{% else %}bi-person-bounding-box{% endif %} text-primary display-5"></i>
+                <h3 class="fw-bold mt-2 mb-1">{% if kind == 'ktp' %}Scan KTP Langsung{% else %}Face Recognition{% endif %}</h3>
+                <p class="text-muted mb-0">{% if kind == 'ktp' %}Gunakan kamera belakang dan pastikan seluruh KTP terlihat.{% else %}Gunakan kamera depan dan pastikan wajah terlihat jelas.{% endif %}</p>
+            </div>
+            <div class="camera-stage rounded overflow-hidden bg-dark position-relative">
+                <video id="cameraVideo" class="w-100 h-100" autoplay playsinline></video>
+                <div class="capture-frame {% if kind == 'wajah' %}face-frame{% endif %}"></div>
+                <div id="cameraMessage" class="camera-message">Tekan buka kamera untuk memulai.</div>
+            </div>
+            <div id="capturePreview" class="text-center d-none mt-3">
+                <img id="previewImage" class="img-fluid rounded preview-image" alt="Pratinjau hasil tangkapan">
+                <div id="ocrStatus" class="small mt-2"></div>
+            </div>
+            <div id="ocrProgressWrap" class="d-none mt-3 mx-auto ocr-progress-wrap">
+                <div class="d-flex justify-content-between small mb-1">
+                    <span id="ocrProgressLabel">Menyiapkan pembacaan OCR...</span>
+                    <strong id="ocrProgressPercent">0%</strong>
+                </div>
+                <div class="progress" role="progressbar" aria-label="Progress pembacaan OCR" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                    <div id="ocrProgressBar" class="progress-bar progress-bar-striped progress-bar-animated" style="width: 0%"></div>
+                </div>
+            </div>
+            <div class="d-flex justify-content-center gap-2 flex-wrap mt-3">
+                <button type="button" id="startCamera" class="btn btn-outline-primary px-4"><i class="bi bi-camera me-1"></i> Buka Kamera</button>
+                <button type="button" id="captureCamera" class="btn btn-primary px-4 d-none"><i class="bi bi-camera-fill me-1"></i> {% if kind == 'ktp' %}Ambil Scan & Baca OCR{% else %}Ambil Foto Wajah{% endif %}</button>
+                <button type="button" id="retakeCamera" class="btn btn-outline-secondary px-4 d-none"><i class="bi bi-arrow-repeat me-1"></i> Ambil Ulang</button>
+                <a id="continueButton" href="{% url 'accounts:register' %}" class="btn btn-success px-4 d-none"><i class="bi bi-check2 me-1"></i> Simpan & Kembali</a>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+{% block extra_css %}
+<style>
+    .camera-page-card { min-height: calc(100vh - 150px); }
+    .camera-stage { min-height: min(70vh, 760px); position: relative; }
+    .camera-stage video { object-fit: cover; }
+    .capture-frame { position: absolute; width: min(90%, 900px); aspect-ratio: 1.586; left: 50%; top: 50%; transform: translate(-50%, -50%); border: 3px solid #38bdf8; border-radius: 14px; box-shadow: 0 0 0 999px rgb(15 23 42 / 35%); pointer-events: none; }
+    .capture-frame.face-frame { inset: auto; width: min(38%, 340px); height: 76%; left: 50%; top: 50%; transform: translate(-50%, -50%); border-radius: 48%; }
+    .camera-message { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); color: #fff; background: rgb(15 23 42 / 75%); border-radius: 999px; padding: 8px 16px; white-space: nowrap; }
+    .preview-image { max-height: 320px; }
+    .ocr-progress-wrap { max-width: 620px; }
+    @media (max-width: 768px) {
+        .camera-stage { min-height: 62vh; }
+        .capture-frame:not(.face-frame) { width: 90%; }
+        .capture-frame.face-frame { width: min(58%, 280px); height: 78%; }
+        .camera-message { max-width: 90%; overflow: hidden; text-overflow: ellipsis; }
+    }
+</style>
+{% endblock %}
+{% block extra_js %}
+<script>
+(() => {
+    const kind = '{{ kind }}', key = `sipandu-register-${kind}`;
+    const video = document.getElementById('cameraVideo'), message = document.getElementById('cameraMessage');
+    const previewWrap = document.getElementById('capturePreview'), preview = document.getElementById('previewImage');
+    const ocrStatus = document.getElementById('ocrStatus'), start = document.getElementById('startCamera');
+    const capture = document.getElementById('captureCamera'), retake = document.getElementById('retakeCamera');
+    const cont = document.getElementById('continueButton');
+    const progressWrap = document.getElementById('ocrProgressWrap'), progressBar = document.getElementById('ocrProgressBar');
+    const progressLabel = document.getElementById('ocrProgressLabel'), progressPercent = document.getElementById('ocrProgressPercent');
+    let stream = null, progressTimer = null, requestController = null;
+    const stop = () => { if (stream) stream.getTracks().forEach(track => track.stop()); stream = null; };
+    const setProgress = (label, seconds = 0) => {
+        progressBar.style.width = '100%';
+        progressBar.parentElement.removeAttribute('aria-valuenow');
+        progressPercent.textContent = `${seconds}s`;
+        progressLabel.textContent = label;
+    };
+    const beginProgress = () => {
+        clearInterval(progressTimer);
+        const startedAt = Date.now();
+        progressWrap.classList.remove('d-none');
+        setProgress('Mengunggah gambar...', 0);
+        progressTimer = setInterval(() => {
+            const seconds = Math.floor((Date.now() - startedAt) / 1000);
+            setProgress(seconds < 2 ? 'Mengunggah gambar...' : 'Membaca NIK dan nama...', seconds);
+        }, 500);
+    };
+    const finishProgress = (success, label) => {
+        clearInterval(progressTimer);
+        setProgress(label, 0);
+        if (!success) progressWrap.classList.add('d-none');
+    };
+    const saveLocal = (keyName, value) => {
+        try { localStorage.setItem(keyName, value); return true; }
+        catch (error) { return false; }
+    };
+    const cropVideoToGuide = () => {
+        const canvas = document.createElement('canvas');
+        const guide = document.querySelector('.capture-frame');
+        const videoRect = video.getBoundingClientRect(), guideRect = guide.getBoundingClientRect();
+        const vw = video.videoWidth, vh = video.videoHeight, cw = videoRect.width, ch = videoRect.height;
+        const scale = Math.max(cw / vw, ch / vh);
+        const offsetX = (vw * scale - cw) / 2, offsetY = (vh * scale - ch) / 2;
+        const sx = Math.max(0, (guideRect.left - videoRect.left + offsetX) / scale);
+        const sy = Math.max(0, (guideRect.top - videoRect.top + offsetY) / scale);
+        const sw = Math.min(vw - sx, guideRect.width / scale), sh = Math.min(vh - sy, guideRect.height / scale);
+        const outputScale = Math.min(1, 1600 / Math.max(sw, sh));
+        canvas.width = Math.max(1, Math.round(sw * outputScale));
+        canvas.height = Math.max(1, Math.round(sh * outputScale));
+        canvas.getContext('2d').drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+        return canvas;
+    };
+    const canvasBlob = (canvas, quality) => new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', quality));
+    const makeKtpBlob = async canvas => {
+        let quality = .88, blob = await canvasBlob(canvas, quality);
+        while (blob && blob.size > 1.5 * 1024 * 1024 && quality > .62) { quality -= .06; blob = await canvasBlob(canvas, quality); }
+        return blob;
+    };
+    start.onclick = async () => { stop(); try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: kind === 'ktp' ? { ideal: 'environment' } : { ideal: 'user' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+        video.srcObject = stream; start.classList.add('d-none'); capture.classList.remove('d-none'); retake.classList.add('d-none'); cont.classList.add('d-none'); previewWrap.classList.add('d-none');
+        progressWrap.classList.add('d-none'); capture.disabled = false;
+        message.textContent = kind === 'ktp' ? 'Pastikan empat sudut KTP terlihat jelas.' : 'Pastikan wajah terlihat jelas tanpa masker.';
+    } catch (e) { message.textContent = 'Kamera tidak dapat digunakan. Izinkan akses kamera pada browser.'; } };
+    capture.onclick = async () => { if (!video.videoWidth) return;
+        const canvas = kind === 'ktp' ? cropVideoToGuide() : (() => { const c = document.createElement('canvas'); c.width = video.videoWidth; c.height = video.videoHeight; c.getContext('2d').drawImage(video, 0, 0, c.width, c.height); return c; })();
+        const blob = kind === 'ktp' ? await makeKtpBlob(canvas) : await canvasBlob(canvas, .9);
+        if (!blob) { message.textContent = 'Gambar tidak dapat dibuat. Silakan coba lagi.'; return; }
+        const dataUrl = URL.createObjectURL(blob); stop();
+        preview.src = dataUrl; previewWrap.classList.remove('d-none'); capture.classList.add('d-none'); retake.classList.add('d-none'); cont.classList.add('d-none');
+        if (kind === 'wajah') {
+            const reader = new FileReader(); reader.onload = () => { saveLocal(key, reader.result); saveLocal(`${key}-at`, String(Date.now())); };
+            reader.readAsDataURL(blob);
+            message.textContent = 'Foto wajah berhasil disimpan. Kembali ke register.';
+            retake.classList.remove('d-none');
+            cont.classList.remove('d-none');
+            return;
+        }
+        capture.disabled = true; ocrStatus.className = 'small mt-2 text-muted'; ocrStatus.textContent = 'Pembacaan OCR sedang berjalan...'; beginProgress();
+        const file = new File([blob], 'scan-ktp.jpg', { type: 'image/jpeg' }), fd = new FormData(); fd.append('image', file);
+        requestController = new AbortController();
+        const timeout = setTimeout(() => requestController.abort(), 60000);
+        try {
+            const csrf = document.querySelector('[name=csrfmiddlewaretoken]').value;
+            const res = await fetch('{% url "accounts:register_ktp_ocr" %}', { method: 'POST', headers: { 'X-CSRFToken': csrf }, body: fd, signal: requestController.signal });
+            const raw = await res.text();
+            let result; try { result = JSON.parse(raw); } catch (error) { throw new Error(`HTTP_${res.status}`); }
+            if (!res.ok) throw new Error(result.error || result.code || `HTTP_${res.status}`);
+            const safeName = result.name && !/^N\s*I?K$/i.test(result.name.trim()) ? result.name.trim() : '';
+            const fields = { nik: result.nik || '', name: safeName };
+            if (result.ok && (fields.nik || fields.name)) {
+                finishProgress(true, fields.nik && fields.name ? 'OCR berhasil membaca data.' : 'Sebagian data terbaca; periksa isian.');
+                const reader = new FileReader(); reader.onload = () => saveLocal(key, reader.result); reader.readAsDataURL(blob);
+                saveLocal(`${key}-at`, String(Date.now()));
+                saveLocal('sipandu-register-ocr', JSON.stringify(fields));
+                saveLocal('sipandu-register-ocr-at', String(Date.now()));
+                ocrStatus.className = 'small mt-2 text-success';
+                ocrStatus.textContent = fields.nik && fields.name ? 'NIK dan nama berhasil dibaca. Mengembalikan hasil ke register...' : 'Sebagian data terbaca. Mohon periksa ulang isian di register.';
+                message.textContent = fields.nik && fields.name ? 'OCR berhasil.' : 'Periksa ulang data sebelum melanjutkan.';
+                if (fields.nik && fields.name) setTimeout(() => cont.click(), 900); else cont.classList.remove('d-none');
+            } else {
+                throw new Error(result.error || 'fields_not_found');
+            }
+        } catch (e) {
+            finishProgress(false, 'OCR tidak berhasil.');
+            const detail = e.name === 'AbortError' ? 'Waktu pembacaan habis.' : (e.message || 'OCR tidak dapat dihubungi.');
+            capture.disabled = false; retake.classList.remove('d-none'); ocrStatus.className = 'small mt-2 text-danger'; ocrStatus.textContent = `${detail} Silakan ambil ulang.`; message.textContent = 'OCR gagal membaca KTP. Silakan lakukan take ulang.';
+            try {
+                localStorage.removeItem(key); localStorage.removeItem(`${key}-at`); localStorage.removeItem('sipandu-register-ocr'); localStorage.removeItem('sipandu-register-ocr-at');
+            } catch (storageError) { /* localStorage errors must not be reported as network errors. */ }
+        } finally { clearTimeout(timeout); requestController = null; }
+    };
+    retake.onclick = () => { previewWrap.classList.add('d-none'); cont.classList.add('d-none'); progressWrap.classList.add('d-none'); capture.disabled = false; start.click(); };
+    window.addEventListener('beforeunload', stop);
+})();
+</script>
+{% endblock %}

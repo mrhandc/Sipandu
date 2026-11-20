@@ -13,7 +13,7 @@
                     </div>
                     <div>
                         <h5 class="fw-bold mb-0">Pendaftaran Akun Warga</h5>
-                        <small class="text-muted">Lengkapi data diri dan unggah KTP serta foto wajah untuk verifikasi identitas (§10 PRD)</small>
+                        <small class="text-muted">Lengkapi data diri, pindai KTP, dan lakukan verifikasi wajah (§10 PRD)</small>
                     </div>
                 </div>
             </div>
@@ -23,7 +23,7 @@
                     <i class="bi bi-shield-check fs-4 text-primary"></i>
                     <div class="small">
                         <strong>Perlindungan Data Pribadi (§10 & §19):</strong>
-                        Foto KTP dan foto selfie Anda digunakan secara khusus dan aman oleh Admin Desa untuk memastikan akun terhubung ke orang aslinya, serta mencegah akun palsu.
+                        Kamera digunakan langsung dari perangkat Anda. Hasil scan KTP dan face recognition dikirim secara aman untuk pemeriksaan Admin Desa; tidak ada pilihan unggah berkas dari galeri.
                     </div>
                 </div>
 
@@ -32,24 +32,20 @@
 
                     <h6 class="fw-bold text-primary mb-3"><i class="bi bi-1-circle me-1"></i> Data Akun & Login</h6>
                     <div class="row g-3 mb-4">
-                        <div class="col-md-6">
-                            <label class="form-label small fw-semibold">Nama Pengguna (Username) <span class="text-danger">*</span></label>
-                            {{ form.username }}
-                            {% if form.username.errors %}<div class="text-danger small mt-1">{{ form.username.errors.0 }}</div>{% endif %}
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label small fw-semibold">Email Aktif</label>
+                        <div class="col-12">
+                            <label class="form-label small fw-semibold">Email Gmail Aktif <span class="text-danger">*</span></label>
                             {{ form.email }}
+                            <small class="text-muted d-block mt-1">Email menjadi cara login utama. Kode pengguna dibuat otomatis oleh sistem.</small>
                             {% if form.email.errors %}<div class="text-danger small mt-1">{{ form.email.errors.0 }}</div>{% endif %}
                         </div>
                         <div class="col-md-6">
                             <label class="form-label small fw-semibold">Kata Sandi (Min. 6 Karakter) <span class="text-danger">*</span></label>
-                            {{ form.password }}
+                            <div class="input-group">{{ form.password }}<button type="button" class="btn btn-outline-secondary" data-password-toggle="id_password"><i class="bi bi-eye"></i></button></div>
                             {% if form.password.errors %}<div class="text-danger small mt-1">{{ form.password.errors.0 }}</div>{% endif %}
                         </div>
                         <div class="col-md-6">
                             <label class="form-label small fw-semibold">Konfirmasi Kata Sandi <span class="text-danger">*</span></label>
-                            {{ form.password_confirm }}
+                            <div class="input-group">{{ form.password_confirm }}<button type="button" class="btn btn-outline-secondary" data-password-toggle="id_password_confirm"><i class="bi bi-eye"></i></button></div>
                             {% if form.password_confirm.errors %}<div class="text-danger small mt-1">{{ form.password_confirm.errors.0 }}</div>{% endif %}
                         </div>
                     </div>
@@ -86,18 +82,30 @@
                     <h6 class="fw-bold text-primary mb-3"><i class="bi bi-3-circle me-1"></i> Verifikasi Identitas (§10 PRD)</h6>
                     <div class="row g-3 mb-4">
                         <div class="col-md-6">
-                            <div class="p-3 border rounded bg-light">
-                                <label class="form-label small fw-semibold">Foto KTP Asli <span class="text-danger">*</span></label>
+                            <div class="p-3 border rounded bg-light camera-card" data-camera-card="ktp">
+                                <div class="d-flex align-items-center gap-2 mb-2">
+                                    <i class="bi bi-card-heading text-primary fs-5"></i>
+                                    <label class="form-label small fw-semibold mb-0">Scan KTP Langsung <span class="text-danger">*</span></label>
+                                </div>
+                                <p class="small text-muted mb-2">Buka halaman kamera terpisah agar seluruh permukaan KTP terlihat jelas.</p>
                                 {{ form.foto_ktp }}
-                                <small class="text-muted d-block mt-1">Pastikan seluruh sudut KTP terlihat jelas & tidak silau (Maks 2MB).</small>
+                                <img class="camera-preview img-fluid rounded d-none mb-2" alt="Pratinjau hasil scan KTP" data-camera-preview="ktp">
+                                <div class="camera-status small text-muted mb-2" data-camera-status="ktp">Belum ada hasil scan.</div>
+                                <a href="{% url 'accounts:register_camera' 'ktp' %}" class="btn btn-outline-primary btn-sm"><i class="bi bi-camera me-1"></i> Buka Halaman Scan KTP</a>
                                 {% if form.foto_ktp.errors %}<div class="text-danger small mt-1">{{ form.foto_ktp.errors.0 }}</div>{% endif %}
                             </div>
                         </div>
                         <div class="col-md-6">
-                            <div class="p-3 border rounded bg-light">
-                                <label class="form-label small fw-semibold">Foto Wajah / Pas Foto (Selfie) <span class="text-danger">*</span></label>
+                            <div class="p-3 border rounded bg-light camera-card" data-camera-card="wajah">
+                                <div class="d-flex align-items-center gap-2 mb-2">
+                                    <i class="bi bi-person-bounding-box text-primary fs-5"></i>
+                                    <label class="form-label small fw-semibold mb-0">Face Recognition <span class="text-danger">*</span></label>
+                                </div>
+                                <p class="small text-muted mb-2">Buka halaman kamera terpisah, lalu hadapkan wajah tanpa masker.</p>
                                 {{ form.foto_wajah }}
-                                <small class="text-muted d-block mt-1">Foto wajah tampak depan jelas tanpa kacamata hitam/masker (Maks 2MB).</small>
+                                <img class="camera-preview img-fluid rounded d-none mb-2" alt="Pratinjau hasil face recognition" data-camera-preview="wajah">
+                                <div class="camera-status small text-muted mb-2" data-camera-status="wajah">Belum ada hasil face recognition.</div>
+                                <a href="{% url 'accounts:register_camera' 'wajah' %}" class="btn btn-outline-primary btn-sm"><i class="bi bi-camera me-1"></i> Buka Halaman Face Recognition</a>
                                 {% if form.foto_wajah.errors %}<div class="text-danger small mt-1">{{ form.foto_wajah.errors.0 }}</div>{% endif %}
                             </div>
                         </div>
@@ -116,4 +124,169 @@
         </div>
     </div>
 </div>
+{% endblock %}
+
+{% block extra_css %}
+<style>
+    .camera-card.is-captured { border-color: #198754 !important; background-color: #f0fdf4 !important; }
+    .camera-preview { max-height: 180px; }
+</style>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(() => {
+    const expiresAfterMs = 30 * 60 * 1000;
+    const draftKey = 'sipandu-register-draft-v2';
+    const passwordDraftKey = 'sipandu-register-password-draft-v2';
+    const draftAtKey = `${draftKey}-at`;
+    const cameraReturnKey = 'sipandu-register-camera-return';
+    const form = document.querySelector('form');
+    const draftFields = ['email', 'first_name', 'nik', 'no_hp', 'wilayah', 'alamat'];
+    const registrationStorageKeys = [
+        'sipandu-register-ocr',
+        'sipandu-register-ocr-at',
+        'sipandu-register-ktp',
+        'sipandu-register-ktp-at',
+        'sipandu-register-wajah',
+        'sipandu-register-wajah-at',
+    ];
+
+    const clearRegistrationDraft = () => {
+        registrationStorageKeys.forEach(key => localStorage.removeItem(key));
+        sessionStorage.removeItem(draftKey);
+        sessionStorage.removeItem(passwordDraftKey);
+        sessionStorage.removeItem(draftAtKey);
+        // Hapus nama key lama yang mungkin tersimpan dari versi sebelumnya.
+        localStorage.removeItem('sipandu-register-draft');
+        localStorage.removeItem('sipandu-register-draft-at');
+    };
+    const saveDraft = () => {
+        const draft = {};
+        draftFields.forEach(name => {
+            const field = form.querySelector(`[name="${name}"]`);
+            if (field) draft[name] = field.value;
+        });
+        const passwords = {};
+        ['password', 'password_confirm'].forEach(name => {
+            const field = form.querySelector(`[name="${name}"]`);
+            if (field) passwords[name] = field.value;
+        });
+        try {
+            sessionStorage.setItem(draftKey, JSON.stringify(draft));
+            sessionStorage.setItem(passwordDraftKey, JSON.stringify(passwords));
+            sessionStorage.setItem(draftAtKey, String(Date.now()));
+        } catch (error) { /* storage may be blocked */ }
+    };
+    const restoreDraft = () => {
+        try {
+            const savedAt = Number(sessionStorage.getItem(draftAtKey) || 0);
+            if (!savedAt || Date.now() - savedAt > expiresAfterMs) {
+                sessionStorage.removeItem(draftKey);
+                sessionStorage.removeItem(passwordDraftKey);
+                sessionStorage.removeItem(draftAtKey);
+                return;
+            }
+            const draft = JSON.parse(sessionStorage.getItem(draftKey) || '{}');
+            const passwords = JSON.parse(sessionStorage.getItem(passwordDraftKey) || '{}');
+            draftFields.forEach(name => {
+                const field = form.querySelector(`[name="${name}"]`);
+                if (field && draft[name] !== undefined) field.value = draft[name];
+            });
+            ['password', 'password_confirm'].forEach(name => {
+                const field = form.querySelector(`[name="${name}"]`);
+                if (field && passwords[name] !== undefined) field.value = passwords[name];
+            });
+        } catch (error) {
+            sessionStorage.removeItem(draftKey);
+            sessionStorage.removeItem(passwordDraftKey);
+            sessionStorage.removeItem(draftAtKey);
+        }
+    };
+
+    // Data lama hanya dipakai saat kembali dari halaman kamera. Saat membuka
+    // pendaftaran baru, bersihkan hasil pendaftaran sebelumnya agar tidak
+    // muncul kembali pada akun warga berikutnya.
+    const returningFromCamera = sessionStorage.getItem(cameraReturnKey) === '1';
+    if (returningFromCamera) {
+        sessionStorage.removeItem(cameraReturnKey);
+        restoreDraft();
+    } else {
+        clearRegistrationDraft();
+    }
+
+    form.querySelectorAll('input, textarea, select').forEach(field => {
+        if (field.type !== 'file') {
+            field.addEventListener('input', saveDraft);
+            field.addEventListener('change', saveDraft);
+        }
+    });
+    document.querySelectorAll('a[href*="/register/kamera/"]').forEach(link => {
+        link.addEventListener('click', () => {
+            saveDraft();
+            sessionStorage.setItem(cameraReturnKey, '1');
+        });
+    });
+    window.addEventListener('pagehide', saveDraft);
+
+    const restoreCapture = async kind => {
+        const dataUrl = localStorage.getItem(`sipandu-register-${kind}`);
+        const savedAt = Number(localStorage.getItem(`sipandu-register-${kind}-at`) || 0);
+        if (!dataUrl || !savedAt || Date.now() - savedAt > expiresAfterMs) {
+            localStorage.removeItem(`sipandu-register-${kind}`);
+            localStorage.removeItem(`sipandu-register-${kind}-at`);
+            return false;
+        }
+        const input = document.querySelector(`[data-camera-input="${kind}"]`);
+        const preview = document.querySelector(`[data-camera-preview="${kind}"]`);
+        const response = await fetch(dataUrl);
+        const blob = await response.blob();
+        const file = new File([blob], kind === 'ktp' ? 'scan-ktp.jpg' : 'face-recognition.jpg', { type: 'image/jpeg' });
+        const transfer = new DataTransfer();
+        transfer.items.add(file);
+        input.files = transfer.files;
+        preview.src = dataUrl;
+        preview.classList.remove('d-none');
+        const status = document.querySelector(`[data-camera-status="${kind}"]`);
+        status.className = 'camera-status small text-success mb-2';
+        status.textContent = kind === 'ktp' ? 'Scan KTP sudah siap.' : 'Face recognition sudah siap.';
+        document.querySelector(`[data-camera-card="${kind}"]`).classList.add('is-captured');
+        return true;
+    };
+
+    Promise.all([restoreCapture('ktp'), restoreCapture('wajah')]).catch(() => {
+        clearRegistrationDraft();
+    });
+
+    const ocrData = localStorage.getItem('sipandu-register-ocr');
+    const ocrAt = Number(localStorage.getItem('sipandu-register-ocr-at') || 0);
+    if (ocrData && ocrAt && Date.now() - ocrAt <= expiresAfterMs) {
+        try {
+            const fields = JSON.parse(ocrData);
+            if (fields.nik) document.querySelector('[name="nik"]').value = fields.nik;
+            if (fields.name && !/^N\s*I?K$/i.test(fields.name.trim())) document.querySelector('[name="first_name"]').value = fields.name;
+        } catch (error) {
+            localStorage.removeItem('sipandu-register-ocr');
+        }
+    } else {
+        localStorage.removeItem('sipandu-register-ocr');
+        localStorage.removeItem('sipandu-register-ocr-at');
+    }
+
+    form.addEventListener('submit', event => {
+        const missing = ['ktp', 'wajah'].some(kind => !document.querySelector(`[data-camera-input="${kind}"]`).files.length);
+        if (missing) {
+            event.preventDefault();
+            alert('Silakan selesaikan scan KTP dan face recognition terlebih dahulu.');
+        }
+    });
+})();
+document.querySelectorAll('[data-password-toggle]').forEach(button => {
+    button.addEventListener('click', () => {
+        const input = document.getElementById(button.dataset.passwordToggle);
+        input.type = input.type === 'password' ? 'text' : 'password';
+        button.querySelector('i').className = input.type === 'password' ? 'bi bi-eye' : 'bi bi-eye-slash';
+    });
+});
+</script>
 {% endblock %}

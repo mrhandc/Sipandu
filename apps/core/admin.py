@@ -1,5 +1,5 @@
 from django.contrib import admin
-from apps.core.models import SystemConfig, Notifikasi, AuditLog
+from apps.core.models import SystemConfig, Notifikasi, AuditLog, SuratBranding
 
 
 @admin.register(SystemConfig)
@@ -20,3 +20,8 @@ class AuditLogAdmin(admin.ModelAdmin):
     list_display = ('actor', 'action', 'module', 'ip_address', 'created_at')
     list_filter = ('module', 'action')
     search_fields = ('actor__username', 'action', 'details')
+
+
+@admin.register(SuratBranding)
+class SuratBrandingAdmin(admin.ModelAdmin):
+    list_display = ('nama_kepala_desa', 'alamat_kantor', 'updated_at')

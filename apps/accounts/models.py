@@ -1,15 +1,16 @@
 from django.db import models
 from django.contrib.auth.models import AbstractUser
 from django.core.validators import RegexValidator
+from django.utils import timezone
 
 
 class Wilayah(models.Model):
     rt = models.CharField(max_length=5, verbose_name="RT")
     rw = models.CharField(max_length=5, verbose_name="RW")
     dusun = models.CharField(max_length=100, blank=True, default="Dusun I", verbose_name="Dusun/Lingkungan")
-    nama_desa = models.CharField(max_length=100, default="Desa Sukamaju", verbose_name="Nama Desa")
-    kecamatan = models.CharField(max_length=100, default="Kecamatan Wonosari", verbose_name="Kecamatan")
-    kabupaten = models.CharField(max_length=100, default="Kabupaten Malang", verbose_name="Kabupaten")
+    nama_desa = models.CharField(max_length=100, default="Desa Beru", verbose_name="Nama Desa")
+    kecamatan = models.CharField(max_length=100, default="Kecamatan Sarirejo", verbose_name="Kecamatan")
+    kabupaten = models.CharField(max_length=100, default="Kabupaten Lamongan", verbose_name="Kabupaten")
     provinsi = models.CharField(max_length=100, default="Jawa Timur", verbose_name="Provinsi")
     kode_pos = models.CharField(max_length=10, default="65100", verbose_name="Kode Pos")
 
@@ -106,6 +107,29 @@ class CustomUser(AbstractUser):
 
     def __str__(self):
         return f"{self.get_full_name() or self.username} ({self.get_role_display()})"
+
+
+class PasswordResetRequest(models.Model):
+    """One-time WhatsApp OTP used to reset a user's password."""
+    user = models.ForeignKey(
+        CustomUser,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='password_reset_requests',
+    )
+    otp_hash = models.CharField(max_length=128)
+    expires_at = models.DateTimeField()
+    attempts = models.PositiveSmallIntegerField(default=0)
+    used_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    @property
+    def is_valid(self):
+        return self.used_at is None and self.attempts < 5 and timezone.now() < self.expires_at
+
+    class Meta:
+        ordering = ['-created_at']
 
 
 class VerifikasiAkun(models.Model):

@@ -23,6 +23,21 @@ DEBUG = os.getenv('DEBUG', 'True') == 'True'
 
 ALLOWED_HOSTS = os.getenv('ALLOWED_HOSTS', '*').split(',')
 
+# Browser access through the Tailscale HTTPS URL must be trusted by Django's
+# CSRF origin check. Extra origins can be supplied as a comma-separated list
+# in CSRF_TRUSTED_ORIGINS inside .env.
+CSRF_TRUSTED_ORIGINS = [
+    'http://127.0.0.1',
+    'http://localhost',
+    'https://*.ts.net',
+    'https://web.hcstdio.net.eu.org',
+]
+CSRF_TRUSTED_ORIGINS.extend(
+    origin.strip()
+    for origin in os.getenv('CSRF_TRUSTED_ORIGINS', '').split(',')
+    if origin.strip()
+)
+
 
 # Application definition
 
@@ -139,3 +154,29 @@ LOGOUT_REDIRECT_URL = 'accounts:login'
 
 # Default primary key field type
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+# OCR logs keep the traceback needed for diagnosis, but the OCR service itself
+# never puts KTP text or unmasked identity data in a log message.
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {
+        'simple': {
+            'format': '{levelname} {name}: {message}',
+            'style': '{',
+        },
+    },
+    'handlers': {
+        'console': {
+            'class': 'logging.StreamHandler',
+            'formatter': 'simple',
+        },
+    },
+    'loggers': {
+        'apps.accounts': {
+            'handlers': ['console'],
+            'level': 'INFO' if DEBUG else 'WARNING',
+            'propagate': False,
+        },
+    },
+}

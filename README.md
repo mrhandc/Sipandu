@@ -19,9 +19,9 @@ Website aplikasi pelayanan administrasi surat keterangan desa digital yang dikem
    - Menerapkan *Single Source of Truth* status enum terpusat (`DRAFT`, `DIAJUKAN`, `MENUNGGU_RT_RW`, `PERLU_REVISI_RT_RW`, `MENUNGGU_SEKDES`, `PERLU_REVISI_SEKDES`, `MENUNGGU_KEPALA_DESA`, `PERLU_REVISI_KADES`, `DISETUJUI`, `MENUNGGU_PENERBITAN`, `DITERBITKAN`, `DITOLAK`, `DIBATALKAN`).
 
 2. **Registrasi Akun & Verifikasi Identitas Warga (§10 & §19)**
-   - Warga wajib mengunggah foto KTP dan foto selfie wajah saat mendaftar.
+   - Warga melakukan scan KTP langsung melalui kamera dan mengambil data wajah untuk face recognition saat mendaftar.
    - Status akun awal: `PENDING_VERIFIKASI`.
-   - Admin Desa melakukan verifikasi komparasi visual manual KTP vs foto wajah sebelum mengaktifkan akun (`AKTIF`).
+   - Admin Desa melakukan verifikasi komparasi visual hasil scan KTP vs face recognition sebelum mengaktifkan akun (`AKTIF`).
    - Akses foto KTP & wajah terisolasi aman hanya untuk Admin Desa demi privasi data warga (*Data Minimization & Access Control*).
 
 3. **Legalitas Dokumen Hybrid: PDF Resmi & QR Code Verifikasi (§14)**
@@ -129,6 +129,17 @@ Untuk menguji logika bisnis sesuai kriteria penerimaan PRD (§5.2 & §5.3):
 ```powershell
 python manage.py test
 ```
+
+### 🔎 OCR KTP (PaddleOCR)
+Model OCR dimuat saat server mulai agar request pertama tidak mengunduh model.
+Untuk memanaskan dan mengukur OCR tanpa memasukkan teks KTP utuh ke log:
+```powershell
+venv\Scripts\python.exe manage.py warmup_ocr
+venv\Scripts\python.exe manage.py ocr_benchmark --image tmp\ktp_samples\ktp1.jpg --config baseline
+venv\Scripts\python.exe manage.py test apps.accounts
+```
+Konfigurasi model dan batas waktu tersedia melalui `OCR_DET_MODEL`,
+`OCR_REC_MODEL`, `OCR_DET_LIMIT_SIDE_LEN`, dan `OCR_TIME_BUDGET_SECONDS`.
 
 ## ⏰ Pengecekan Timeout & Eskalasi SLA (§18)
 Untuk mensimulasikan reminder dan eskalasi otomatis tugas tertahan:

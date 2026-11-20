@@ -12,7 +12,7 @@ from reportlab.platypus import (
 )
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import cm
-from apps.core.models import SystemConfig
+from apps.core.models import SuratBranding, SystemConfig
 from apps.surat.models import Surat, LetterNumberSequence
 
 
@@ -42,11 +42,19 @@ def terbitkan_surat_digital(pengajuan, request_host="127.0.0.1:8000") -> Surat:
     """
     jenis_surat = pengajuan.jenis_surat
     warga = pengajuan.warga
-    desa = SystemConfig.get_value('NAMA_DESA', 'Desa Sukamaju')
-    kecamatan = SystemConfig.get_value('KECAMATAN', 'Kecamatan Wonosari')
-    kabupaten = SystemConfig.get_value('KABUPATEN', 'Kabupaten Malang')
+    desa = SystemConfig.get_value('NAMA_DESA', 'Desa Beru')
+    kecamatan = SystemConfig.get_value('KECAMATAN', 'Kecamatan Sarirejo')
+    kabupaten = SystemConfig.get_value('KABUPATEN', 'Kabupaten Lamongan')
     kode_desa = SystemConfig.get_value('KODE_DESA', 'DSA')
-    nama_kades = SystemConfig.get_value('NAMA_KADES', 'H. Moch. Syarifudin, S.Sos.')
+    branding = SuratBranding.get_solo()
+    # Keep the legacy SystemConfig value working for existing installations where
+    # the branding singleton was created with its placeholder default.
+    nama_kades = (branding.nama_kepala_desa or '').strip()
+    if nama_kades == 'Kepala Desa':
+        nama_kades = ''
+    nama_kades = nama_kades or SystemConfig.get_value('NAMA_KADES', 'Kepala Desa')
+    alamat_kantor = branding.alamat_kantor or SystemConfig.get_value('ALAMAT_KANTOR', f'{desa}, {kecamatan}, {kabupaten}, Jawa Timur')
+    nip_kades = branding.nip_kepala_desa or SystemConfig.get_value('NIP_KADES', '')
 
     # 1. Nomor surat concurrency safe (§20)
     nomor_surat = LetterNumberSequence.generate_next_number(jenis_surat, kode_desa=kode_desa)
@@ -102,11 +110,22 @@ def terbitkan_surat_digital(pengajuan, request_host="127.0.0.1:8000") -> Surat:
 
     elements = []
 
-    # Kop Surat
-    elements.append(Paragraph(f"PEMERINTAH {kabupaten.upper()}", style_kop_kab))
-    elements.append(Paragraph(f"KECAMATAN {kecamatan.upper()}", style_kop_kab))
-    elements.append(Paragraph(f"KANTOR KEPALA {desa.upper()}", style_kop_desa))
-    elements.append(Paragraph(f"Alamat: Jl. Raya Desa No. 01 {desa}, Kode Pos 65100", style_kop_sub))
+    # Kop surat fleksibel: logo kiri/kanan dapat diatur Admin.
+    def logo_flowable(field):
+        try:
+            return RLImage(field.path, width=1.8 * cm, height=1.8 * cm) if field and field.name else ''
+        except (AttributeError, OSError):
+            return ''
+
+    kop_center = [
+        Paragraph(f"PEMERINTAH {kabupaten.upper()}", style_kop_kab),
+        Paragraph(f"KECAMATAN {kecamatan.upper()}", style_kop_kab),
+        Paragraph(f"KANTOR KEPALA {desa.upper()}", style_kop_desa),
+        Paragraph(f"Alamat: {alamat_kantor}", style_kop_sub),
+    ]
+    kop_table = Table([[logo_flowable(branding.logo_kiri), kop_center, logo_flowable(branding.logo_kanan)]], colWidths=[2.2 * cm, 12.6 * cm, 2.2 * cm])
+    kop_table.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'MIDDLE'), ('ALIGN', (0, 0), (-1, -1), 'CENTER')]))
+    elements.append(kop_table)
     elements.append(Spacer(1, 4))
     elements.append(HRFlowable(width="100%", thickness=2, color=colors.black, spaceBefore=1, spaceAfter=1))
     elements.append(HRFlowable(width="100%", thickness=0.8, color=colors.black, spaceBefore=0, spaceAfter=14))
@@ -171,7 +190,7 @@ def terbitkan_surat_digital(pengajuan, request_host="127.0.0.1:8000") -> Surat:
     elements.append(Paragraph(penutup, style_body))
     elements.append(Spacer(1, 20))
 
-    # Tanda Tangan & QR Code Verifikasi (§14 Legalitas Hybrid)
+    # Tanda Tangan, Stempel, QR TTD Pemerintah & QR Verifikasi (§14)
     qr_img_buffer = generate_qr_code_image(verify_url)
     qr_flowable = RLImage(qr_img_buffer, width=2.4 * cm, height=2.4 * cm)
 
@@ -181,14 +200,55 @@ def terbitkan_surat_digital(pengajuan, request_host="127.0.0.1:8000") -> Surat:
         Paragraph("<b>Pindai untuk Verifikasi Keaslian</b>", style_qr_note),
         Paragraph(f"UUID: {str(surat.kode_verifikasi)[:13]}...", style_qr_note)
     ]
-
     ttd_cell = [
         Paragraph(f"{desa}, {tgl_terbit.strftime('%d %B %Y')}", style_ttd),
-        Paragraph("<b>Kepala Desa Sukamaju</b>", style_ttd),
-        Spacer(1, 38),
-        Paragraph(f"<b><u>{nama_kades}</u></b>", style_ttd),
-        Paragraph("NIP. 19780512 200501 1 008", style_ttd),
+        Paragraph(f"<b>Kepala {desa}</b>", style_ttd),
+        Spacer(1, 4),
     ]
+
+    # TTD dan stempel dapat dipakai bersama. Jika salah satunya kosong,
+    # aset yang tersedia tetap ditampilkan tanpa membuat ruang kosong aneh.
+    ttd_image = ''
+    stempel_image = ''
+    try:
+        if branding.ttd_kades and branding.ttd_kades.name:
+            ttd_image = RLImage(branding.ttd_kades.path, width=4.2 * cm, height=1.8 * cm)
+    except (AttributeError, OSError):
+        ttd_image = ''
+    try:
+        if branding.stempel and branding.stempel.name:
+            stempel_image = RLImage(branding.stempel.path, width=2.6 * cm, height=2.6 * cm)
+    except (AttributeError, OSError):
+        stempel_image = ''
+
+    if ttd_image or stempel_image:
+        asset_table = Table([[ttd_image, stempel_image]], colWidths=[4.3 * cm, 2.8 * cm])
+        asset_table.setStyle(TableStyle([
+            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+            ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+            ('LEFTPADDING', (0, 0), (-1, -1), 0),
+            ('RIGHTPADDING', (0, 0), (-1, -1), 0),
+            ('TOPPADDING', (0, 0), (-1, -1), 0),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 0),
+        ]))
+        ttd_cell.append(asset_table)
+    else:
+        ttd_cell.append(Spacer(1, 38))
+
+    try:
+        if branding.qr_ttd_pemerintah and branding.qr_ttd_pemerintah.name:
+            ttd_cell.extend([
+                Spacer(1, 3),
+                RLImage(branding.qr_ttd_pemerintah.path, width=2.2 * cm, height=2.2 * cm),
+                Paragraph('<b>QR Tanda Tangan Pemerintah</b>', style_qr_note),
+            ])
+    except (AttributeError, OSError):
+        pass
+
+    ttd_cell.extend([
+        Paragraph(f"<b><u>{nama_kades}</u></b>", style_ttd),
+        Paragraph(f"NIP. {nip_kades}", style_ttd) if nip_kades else Spacer(1, 1),
+    ])
 
     t_footer = Table([[qr_cell, "", ttd_cell]], colWidths=[6 * cm, 3 * cm, 7 * cm])
     t_footer.setStyle(TableStyle([

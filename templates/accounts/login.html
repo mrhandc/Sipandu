@@ -17,12 +17,14 @@
 
                 <form method="post">
                     {% csrf_token %}
+                    {% if form.non_field_errors %}<div class="alert alert-danger small">{{ form.non_field_errors.0 }}</div>{% endif %}
                     <div class="mb-3">
-                        <label class="form-label small fw-semibold">Nama Pengguna (Username)</label>
+                        <label class="form-label small fw-semibold">Email Gmail atau Kode Pengguna</label>
                         <div class="input-group">
                             <span class="input-group-text bg-light"><i class="bi bi-person"></i></span>
-                            <input type="text" name="username" class="form-control" placeholder="Masukkan username" required autofocus id="id_username">
+                            <input type="text" name="username" class="form-control" placeholder="nama@gmail.com" required autofocus id="id_username" value="{{ form.username.value|default:'' }}">
                         </div>
+                        {% if form.username.errors %}<div class="text-danger small mt-1">{{ form.username.errors.0 }}</div>{% endif %}
                     </div>
 
                     <div class="mb-4">
@@ -30,13 +32,19 @@
                         <div class="input-group">
                             <span class="input-group-text bg-light"><i class="bi bi-key"></i></span>
                             <input type="password" name="password" class="form-control" placeholder="Masukkan kata sandi" required id="id_password">
+                            <button type="button" class="btn btn-outline-secondary" data-password-toggle="id_password"><i class="bi bi-eye"></i></button>
                         </div>
+                        {% if form.password.errors %}<div class="text-danger small mt-1">{{ form.password.errors.0 }}</div>{% endif %}
                     </div>
 
                     <button type="submit" class="btn btn-primary w-100 py-2 fw-semibold">
                         <i class="bi bi-box-arrow-in-right me-1"></i> Masuk Sekarang
                     </button>
                 </form>
+
+                <div class="text-center mt-3">
+                    <a href="{% url 'accounts:password_reset' %}" class="small text-decoration-none">Lupa kata sandi? Kirim OTP lewat WhatsApp</a>
+                </div>
 
                 <div class="text-center mt-4 pt-3 border-top">
                     <p class="text-muted small mb-0">Belum memiliki akun warga? 
@@ -73,4 +81,16 @@
 
     </div>
 </div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.querySelectorAll('[data-password-toggle]').forEach(button => {
+    button.addEventListener('click', () => {
+        const input = document.getElementById(button.dataset.passwordToggle);
+        input.type = input.type === 'password' ? 'text' : 'password';
+        button.querySelector('i').className = input.type === 'password' ? 'bi bi-eye' : 'bi bi-eye-slash';
+    });
+});
+</script>
 {% endblock %}

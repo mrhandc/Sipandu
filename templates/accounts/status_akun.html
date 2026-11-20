@@ -33,7 +33,7 @@
                         </div>
                         <h5 class="fw-bold">Sedang Ditinjau oleh Admin Desa</h5>
                         <p class="text-muted small mx-auto" style="max-width: 480px;">
-                            Data diri dan dokumen KTP serta foto wajah Anda saat ini sedang diverifikasi secara manual oleh petugas Admin Desa.
+                            Data diri, hasil scan KTP, dan hasil face recognition Anda saat ini sedang diverifikasi oleh petugas Admin Desa.
                             Anda akan dapat mengajukan surat setelah verifikasi disetujui (§10.1 PRD).
                         </p>
                     </div>
@@ -94,16 +94,16 @@
 
                 {% if verifikasi %}
                     <div class="mt-4 p-3 bg-light rounded">
-                        <h6 class="fw-bold small text-secondary mb-2"><i class="bi bi-paperclip me-1"></i> Berkas Verifikasi Diunggah:</h6>
+                        <h6 class="fw-bold small text-secondary mb-2"><i class="bi bi-shield-check me-1"></i> Bukti Verifikasi Kamera:</h6>
                         <div class="row g-2">
                             <div class="col-6">
-                                <small class="text-muted d-block">Foto KTP:</small>
+                                <small class="text-muted d-block">Hasil Scan KTP:</small>
                                 <a href="{{ verifikasi.foto_ktp.url }}" target="_blank" class="btn btn-outline-secondary btn-sm w-100 text-truncate">
                                     <i class="bi bi-image me-1"></i> Buka Foto KTP
                                 </a>
                             </div>
                             <div class="col-6">
-                                <small class="text-muted d-block">Foto Wajah (Selfie):</small>
+                                <small class="text-muted d-block">Hasil Face Recognition:</small>
                                 <a href="{{ verifikasi.foto_wajah.url }}" target="_blank" class="btn btn-outline-secondary btn-sm w-100 text-truncate">
                                     <i class="bi bi-camera me-1"></i> Buka Foto Wajah
                                 </a>
@@ -115,4 +115,11 @@
         </div>
     </div>
 </div>
+<script>
+// Pendaftaran berhasil diproses; jangan tampilkan kembali data/foto dari
+// pendaftaran sebelumnya ketika form register dibuka lagi.
+['sipandu-register-ocr', 'sipandu-register-ocr-at', 'sipandu-register-ktp', 'sipandu-register-ktp-at', 'sipandu-register-wajah', 'sipandu-register-wajah-at'].forEach((key) => localStorage.removeItem(key));
+['sipandu-register-draft-v2', 'sipandu-register-password-draft-v2', 'sipandu-register-draft-v2-at', 'sipandu-register-draft', 'sipandu-register-draft-at'].forEach((key) => sessionStorage.removeItem(key));
+sessionStorage.removeItem('sipandu-register-camera-return');
+</script>
 {% endblock %}

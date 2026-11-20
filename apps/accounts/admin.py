@@ -1,6 +1,6 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
-from apps.accounts.models import CustomUser, Wilayah, VerifikasiAkun
+from apps.accounts.models import CustomUser, PasswordResetRequest, Wilayah, VerifikasiAkun
 
 
 @admin.register(Wilayah)
@@ -26,3 +26,9 @@ class VerifikasiAkunAdmin(admin.ModelAdmin):
     list_display = ('user', 'status', 'verified_by', 'verified_at', 'created_at')
     list_filter = ('status',)
     search_fields = ('user__username', 'user__nik', 'user__first_name')
+
+
+@admin.register(PasswordResetRequest)
+class PasswordResetRequestAdmin(admin.ModelAdmin):
+    list_display = ('user', 'created_at', 'expires_at', 'attempts', 'used_at')
+    readonly_fields = ('otp_hash', 'created_at')

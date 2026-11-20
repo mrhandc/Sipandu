@@ -29,6 +29,28 @@ class SystemConfig(models.Model):
             return default
 
 
+class SuratBranding(models.Model):
+    """Logo, signature, stamp, and government e-signature assets."""
+    nama_kepala_desa = models.CharField(max_length=150, default='Kepala Desa')
+    nip_kepala_desa = models.CharField(max_length=80, blank=True)
+    alamat_kantor = models.CharField(max_length=255, default='Desa Beru, Kec. Sarirejo, Kabupaten Lamongan, Jawa Timur')
+    logo_kiri = models.ImageField(upload_to='branding/', blank=True, null=True)
+    logo_kanan = models.ImageField(upload_to='branding/', blank=True, null=True)
+    ttd_kades = models.ImageField(upload_to='branding/', blank=True, null=True, verbose_name='Tanda Tangan Kepala Desa')
+    stempel = models.ImageField(upload_to='branding/', blank=True, null=True, verbose_name='Stempel Resmi')
+    qr_ttd_pemerintah = models.ImageField(upload_to='branding/', blank=True, null=True, verbose_name='QR Tanda Tangan Pemerintah')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'Branding Surat'
+        verbose_name_plural = 'Branding Surat'
+
+    @classmethod
+    def get_solo(cls):
+        branding, _ = cls.objects.get_or_create(pk=1)
+        return branding
+
+
 class Notifikasi(models.Model):
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
