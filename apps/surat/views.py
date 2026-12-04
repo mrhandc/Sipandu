@@ -6,9 +6,11 @@ from django.contrib import messages
 from django.utils import timezone
 from django.conf import settings
 from django.views.decorators.http import require_POST
+from django.views.decorators.clickjacking import xframe_options_sameorigin
 from apps.surat.models import Surat, JenisSurat
 from apps.accounts.decorators import warga_required, admin_required, petugas_required
-from apps.core.models import AuditLog
+from apps.core.models import AuditLog, SystemConfig
+from apps.surat.services import refresh_surat_pdf, schedule_pdf_cleanup
 from apps.surat.forms import (
     JenisSuratForm,
     FormFieldSuratFormSet,
@@ -43,8 +45,9 @@ def daftar_surat_saya_view(request):
 
 
 @login_required
+@xframe_options_sameorigin
 def download_pdf_view(request, pk):
-    """Unduh file PDF surat resmi"""
+    """Buat PDF terbaru saat dibuka, lalu sajikan sebagai file sementara."""
     surat = get_object_or_404(Surat, pk=pk)
 
     # Permission check: Warga hanya bisa download suratnya sendiri, Petugas bisa lihat
@@ -52,15 +55,26 @@ def download_pdf_view(request, pk):
         messages.error(request, "Anda tidak memiliki hak untuk mengunduh dokumen ini.")
         return redirect('surat:surat_saya')
 
+    # Selalu render ulang agar logo, tanda tangan, stempel, QR, dan perubahan
+    # template terbaru langsung dipakai tanpa membuat Surat/nomor baru.
+    surat = refresh_surat_pdf(surat, request_host=request.get_host())
     if not surat.file_pdf or not os.path.exists(surat.file_pdf.path):
-        raise Http404("Dokumen PDF belum digenerate atau file tidak ditemukan.")
+        raise Http404("Dokumen PDF gagal dibuat.")
 
-    return FileResponse(open(surat.file_pdf.path, 'rb'), content_type='application/pdf', filename=os.path.basename(surat.file_pdf.name))
+    ttl_seconds = max(60, SystemConfig.get_int('SURAT_PDF_TEMP_TTL_SECONDS', 300))
+    schedule_pdf_cleanup(surat.file_pdf.path, ttl_seconds)
+
+    return FileResponse(
+        open(surat.file_pdf.path, 'rb'),
+        content_type='application/pdf',
+        as_attachment=False,
+        filename=os.path.basename(surat.file_pdf.name),
+    )
 
 
-@admin_required
+@petugas_required
 def admin_daftar_surat_view(request):
-    """Daftar seluruh surat terbit untuk Admin Desa (§23)"""
+    """Daftar seluruh surat terbit untuk petugas desa (§23)."""
     surat_list = Surat.objects.all().select_related('warga', 'jenis_surat', 'pengajuan').order_by('-tanggal_terbit')
     for s in surat_list:
         s.update_expiration_status()

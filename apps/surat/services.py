@@ -1,5 +1,6 @@
 import os
 import io
+import threading
 import qrcode
 from datetime import timedelta
 from django.conf import settings
@@ -8,12 +9,16 @@ from django.urls import reverse
 from reportlab.lib.pagesizes import A4
 from reportlab.lib import colors
 from reportlab.platypus import (
-    SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image as RLImage, HRFlowable
+    SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image as RLImage, HRFlowable, Flowable
 )
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import cm
 from apps.core.models import SuratBranding, SystemConfig
 from apps.surat.models import Surat, LetterNumberSequence
+
+
+_PDF_CLEANUP_LOCK = threading.Lock()
+_PDF_CLEANUP_TOKENS = {}
 
 
 def generate_qr_code_image(verify_url: str) -> io.BytesIO:
@@ -33,12 +38,99 @@ def generate_qr_code_image(verify_url: str) -> io.BytesIO:
     return buffer
 
 
-def terbitkan_surat_digital(pengajuan, request_host="127.0.0.1:8000") -> Surat:
+class SignatureBlock(Flowable):
+    """Blok tanda tangan dengan gambar yang dapat saling menimpa."""
+
+    def __init__(self, desa, tanggal, nama, nip, ttd_path='', stempel_path='', qr_path=''):
+        super().__init__()
+        self.width = 7 * cm
+        self.height = 4.65 * cm
+        self.desa = desa
+        self.tanggal = tanggal
+        self.nama = nama or 'Kepala Desa'
+        self.nip = nip or ''
+        self.ttd_path = ttd_path
+        self.stempel_path = stempel_path
+        self.qr_path = qr_path
+
+    def wrap(self, avail_width, avail_height):
+        return min(self.width, avail_width), self.height
+
+    @staticmethod
+    def _draw_image(canvas, path, x, y, width, height, preserve_aspect=True):
+        if not path:
+            return
+        try:
+            canvas.drawImage(
+                path,
+                x,
+                y,
+                width=width,
+                height=height,
+                preserveAspectRatio=preserve_aspect,
+                anchor='c',
+                mask='auto',
+            )
+        except (OSError, ValueError, TypeError):
+            return
+
+    def draw(self):
+        canvas = self.canv
+        width = self.width
+        qr_size = 1.9 * cm if self.qr_path else 0
+        name_center = width / 2
+
+        canvas.saveState()
+        canvas.setFont('Helvetica', 10)
+        canvas.drawCentredString(width / 2, self.height - 12, f'{self.desa}, {self.tanggal}')
+        canvas.setFont('Helvetica-Bold', 10)
+        canvas.drawCentredString(width / 2, self.height - 27, f'Kepala {self.desa}')
+
+        # TTD digambar terlebih dahulu dan dibuat sedikit turun agar dapat
+        # berada di belakang garis/nama seperti contoh surat resmi.
+        # File TTD biasanya berbentuk kanvas persegi dengan ruang putih.
+        # Di sini kanvasnya direntangkan ke bidang horizontal agar coretan
+        # tanda tangan terbaca besar seperti contoh surat resmi.
+        self._draw_image(canvas, self.ttd_path, 0, 11, 4.6 * cm, 1.8 * cm, preserve_aspect=False)
+
+        # QR tanda tangan pemerintah ditempatkan di tengah blok, bukan di
+        # samping nama. Stempel tetap digambar setelahnya agar berada di depan.
+        if self.qr_path:
+            self._draw_image(
+                canvas,
+                self.qr_path,
+                (width - qr_size) / 2,
+                34,
+                qr_size,
+                qr_size,
+            )
+
+        # Stempel digambar terakhir pada sisi kanan sehingga tampak menimpa
+        # bagian kanan tanda tangan, bukan berada di bawahnya.
+        self._draw_image(canvas, self.stempel_path, 3.75 * cm, 34, 2.4 * cm, 2.4 * cm)
+
+        canvas.setFont('Helvetica-Bold', 10)
+        name_width = canvas.stringWidth(self.nama, 'Helvetica-Bold', 10)
+        name_x = name_center - name_width / 2
+        canvas.drawString(name_x, 20, self.nama)
+        canvas.line(name_x, 18, name_x + name_width, 18)
+
+        if self.nip:
+            canvas.setFont('Helvetica', 10)
+            canvas.drawCentredString(name_center, 5, f'NIP. {self.nip}')
+        canvas.restoreState()
+
+
+def terbitkan_surat_digital(
+    pengajuan,
+    request_host="127.0.0.1:8000",
+    surat=None,
+    generate_pdf=True,
+) -> Surat:
     """
     Menerbitkan Surat Resmi:
-    1. Penomoran concurrency-safe (§20)
-    2. Perhitungan masa berlaku (§15.2)
-    3. Generate PDF + QR Code verifikasi (§14)
+    Saat ``surat`` kosong, fungsi menerbitkan record baru. Saat ``surat``
+    diberikan, PDF record yang sama dibuat ulang memakai branding terbaru.
     """
     jenis_surat = pengajuan.jenis_surat
     warga = pengajuan.warga
@@ -56,23 +148,38 @@ def terbitkan_surat_digital(pengajuan, request_host="127.0.0.1:8000") -> Surat:
     alamat_kantor = branding.alamat_kantor or SystemConfig.get_value('ALAMAT_KANTOR', f'{desa}, {kecamatan}, {kabupaten}, Jawa Timur')
     nip_kades = branding.nip_kepala_desa or SystemConfig.get_value('NIP_KADES', '')
 
-    # 1. Nomor surat concurrency safe (§20)
-    nomor_surat = LetterNumberSequence.generate_next_number(jenis_surat, kode_desa=kode_desa)
+    if surat is None:
+        # 1. Nomor surat concurrency safe (§20)
+        nomor_surat = LetterNumberSequence.generate_next_number(jenis_surat, kode_desa=kode_desa)
 
-    # 2. Tanggal terbit & kadaluarsa (§15)
-    tgl_terbit = timezone.now().date()
-    tgl_kadaluarsa = tgl_terbit + timedelta(days=jenis_surat.masa_berlaku_hari)
+        # 2. Tanggal terbit & kadaluarsa (§15)
+        tgl_terbit = timezone.now().date()
+        tgl_kadaluarsa = tgl_terbit + timedelta(days=jenis_surat.masa_berlaku_hari)
 
-    # Buat record Surat
-    surat = Surat.objects.create(
-        nomor_surat=nomor_surat,
-        pengajuan=pengajuan,
-        jenis_surat=jenis_surat,
-        warga=warga,
-        tanggal_terbit=tgl_terbit,
-        tanggal_kadaluarsa=tgl_kadaluarsa,
-        status_surat=Surat.StatusSurat.AKTIF
-    )
+        surat = Surat.objects.create(
+            nomor_surat=nomor_surat,
+            pengajuan=pengajuan,
+            jenis_surat=jenis_surat,
+            warga=warga,
+            tanggal_terbit=tgl_terbit,
+            tanggal_kadaluarsa=tgl_kadaluarsa,
+            status_surat=Surat.StatusSurat.AKTIF
+        )
+    else:
+        if surat.pengajuan_id != pengajuan.id:
+            raise ValueError("Surat tidak cocok dengan pengajuan.")
+        # Jangan mengubah nomor, tanggal, status, atau kode verifikasi saat
+        # regenerasi. Hanya isi PDF yang mengikuti branding terbaru.
+        jenis_surat = surat.jenis_surat
+        warga = surat.warga
+        nomor_surat = surat.nomor_surat
+        tgl_terbit = surat.tanggal_terbit
+        tgl_kadaluarsa = surat.tanggal_kadaluarsa
+
+    # Record surat diterbitkan saat persetujuan, tetapi file PDF baru dibuat
+    # ketika warga/admin membukanya agar selalu memakai branding terbaru.
+    if not generate_pdf:
+        return surat
 
     # 3. Buat URL Verifikasi
     verify_path = reverse('surat:verifikasi_publik', kwargs={'uuid': str(surat.kode_verifikasi)})
@@ -200,61 +307,31 @@ def terbitkan_surat_digital(pengajuan, request_host="127.0.0.1:8000") -> Surat:
         Paragraph("<b>Pindai untuk Verifikasi Keaslian</b>", style_qr_note),
         Paragraph(f"UUID: {str(surat.kode_verifikasi)[:13]}...", style_qr_note)
     ]
-    ttd_cell = [
-        Paragraph(f"{desa}, {tgl_terbit.strftime('%d %B %Y')}", style_ttd),
-        Paragraph(f"<b>Kepala {desa}</b>", style_ttd),
-        Spacer(1, 4),
-    ]
+    def branding_path(field):
+        try:
+            return field.path if field and field.name else ''
+        except (AttributeError, OSError):
+            return ''
 
-    # TTD dan stempel dapat dipakai bersama. Jika salah satunya kosong,
-    # aset yang tersedia tetap ditampilkan tanpa membuat ruang kosong aneh.
-    ttd_image = ''
-    stempel_image = ''
-    try:
-        if branding.ttd_kades and branding.ttd_kades.name:
-            ttd_image = RLImage(branding.ttd_kades.path, width=4.2 * cm, height=1.8 * cm)
-    except (AttributeError, OSError):
-        ttd_image = ''
-    try:
-        if branding.stempel and branding.stempel.name:
-            stempel_image = RLImage(branding.stempel.path, width=2.6 * cm, height=2.6 * cm)
-    except (AttributeError, OSError):
-        stempel_image = ''
-
-    if ttd_image or stempel_image:
-        asset_table = Table([[ttd_image, stempel_image]], colWidths=[4.3 * cm, 2.8 * cm])
-        asset_table.setStyle(TableStyle([
-            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-            ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
-            ('LEFTPADDING', (0, 0), (-1, -1), 0),
-            ('RIGHTPADDING', (0, 0), (-1, -1), 0),
-            ('TOPPADDING', (0, 0), (-1, -1), 0),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 0),
-        ]))
-        ttd_cell.append(asset_table)
-    else:
-        ttd_cell.append(Spacer(1, 38))
-
-    try:
-        if branding.qr_ttd_pemerintah and branding.qr_ttd_pemerintah.name:
-            ttd_cell.extend([
-                Spacer(1, 3),
-                RLImage(branding.qr_ttd_pemerintah.path, width=2.2 * cm, height=2.2 * cm),
-                Paragraph('<b>QR Tanda Tangan Pemerintah</b>', style_qr_note),
-            ])
-    except (AttributeError, OSError):
-        pass
-
-    ttd_cell.extend([
-        Paragraph(f"<b><u>{nama_kades}</u></b>", style_ttd),
-        Paragraph(f"NIP. {nip_kades}", style_ttd) if nip_kades else Spacer(1, 1),
-    ])
+    ttd_cell = [SignatureBlock(
+        desa=desa,
+        tanggal=tgl_terbit.strftime('%d %B %Y'),
+        nama=nama_kades,
+        nip=nip_kades,
+        ttd_path=branding_path(branding.ttd_kades),
+        stempel_path=branding_path(branding.stempel),
+        qr_path=branding_path(branding.qr_ttd_pemerintah),
+    )]
 
     t_footer = Table([[qr_cell, "", ttd_cell]], colWidths=[6 * cm, 3 * cm, 7 * cm])
     t_footer.setStyle(TableStyle([
         ('VALIGN', (0, 0), (-1, -1), 'TOP'),
         ('ALIGN', (0, 0), (0, 0), 'CENTER'),
         ('ALIGN', (2, 0), (2, 0), 'CENTER'),
+        ('LEFTPADDING', (0, 0), (-1, -1), 0),
+        ('RIGHTPADDING', (0, 0), (-1, -1), 0),
+        ('TOPPADDING', (0, 0), (-1, -1), 0),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 0),
     ]))
     elements.append(t_footer)
 
@@ -262,5 +339,50 @@ def terbitkan_surat_digital(pengajuan, request_host="127.0.0.1:8000") -> Surat:
 
     surat.file_pdf = f"surat_pdf/{pdf_filename}"
     surat.save(update_fields=['file_pdf'])
+    schedule_pdf_cleanup(
+        pdf_filepath,
+        SystemConfig.get_int('SURAT_PDF_TEMP_TTL_SECONDS', 300),
+    )
 
     return surat
+
+
+def refresh_surat_pdf(surat, request_host="127.0.0.1:8000") -> Surat:
+    """Buat ulang PDF surat yang sama tanpa menerbitkan nomor surat baru."""
+    return terbitkan_surat_digital(
+        surat.pengajuan,
+        request_host=request_host,
+        surat=surat,
+    )
+
+
+def schedule_pdf_cleanup(pdf_path, delay_seconds=300):
+    """Hapus file PDF sementara beberapa menit setelah dibuat."""
+    delay_seconds = max(60, int(delay_seconds or 300))
+    token = object()
+    with _PDF_CLEANUP_LOCK:
+        # Regenerasi berikutnya menggantikan timer lama. Timer lama tidak boleh
+        # menghapus PDF baru yang memakai nama file yang sama.
+        _PDF_CLEANUP_TOKENS[pdf_path] = token
+
+    def cleanup():
+        with _PDF_CLEANUP_LOCK:
+            if _PDF_CLEANUP_TOKENS.get(pdf_path) is not token:
+                return
+        try:
+            os.remove(pdf_path)
+        except FileNotFoundError:
+            return
+        except OSError:
+            # Windows dapat menahan file sebentar bila browser masih membaca.
+            retry = threading.Timer(30, cleanup)
+            retry.daemon = True
+            retry.start()
+        else:
+            with _PDF_CLEANUP_LOCK:
+                _PDF_CLEANUP_TOKENS.pop(pdf_path, None)
+
+    timer = threading.Timer(delay_seconds, cleanup)
+    timer.daemon = True
+    timer.start()
+    return timer

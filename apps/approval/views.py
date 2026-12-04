@@ -180,9 +180,14 @@ def approval_detail_view(request, pk):
                 catatan=catatan
             )
 
-            # Jika Kades menyetujui, terbitkan surat PDF + QR Code (§14, §20)
+            # Jika Kades menyetujui, terbitkan record surat. PDF dibuat saat
+            # dibuka agar selalu mengikuti logo/TTD/stempel terbaru.
             if user.is_kades and keputusan == 'SETUJU':
-                surat = terbitkan_surat_digital(pengajuan, request_host=request.get_host())
+                surat = terbitkan_surat_digital(
+                    pengajuan,
+                    request_host=request.get_host(),
+                    generate_pdf=False,
+                )
                 messages.success(request, f"Surat resmi berhasil diterbitkan dengan Nomor: {surat.nomor_surat}.")
 
             # Kirim notifikasi in-app ke pemohon

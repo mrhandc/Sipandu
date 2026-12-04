@@ -19,13 +19,20 @@ from apps.accounts.forms import (
     AdminUserUpdateForm,
     AdminVerifyAkunForm,
     PasswordResetForm,
+    PasswordResetPhoneForm,
+    PasswordResetOtpForm,
+    PasswordResetNewPasswordForm,
     UserContactForm,
     UsernameOrEmailAuthenticationForm,
     WargaRegistrationForm,
 )
 from apps.accounts.decorators import admin_required
 from apps.core.models import AuditLog, Notifikasi, SystemConfig
-from apps.core.services.whatsapp import send_whatsapp_to_user, send_whatsapp_to_role
+from apps.core.services.whatsapp import (
+    normalize_phone_number,
+    send_whatsapp_to_user,
+    send_whatsapp_to_role,
+)
 from apps.accounts.services.ocr import (
     OCRBusy,
     OCRTimeout,
@@ -156,67 +163,235 @@ def _phone_candidates(value):
     return [candidate for candidate in candidates if candidate]
 
 
+PASSWORD_RESET_STEP = 'password_reset_step'
+PASSWORD_RESET_REQUEST_ID = 'password_reset_request_id'
+PASSWORD_RESET_VERIFIED_ID = 'password_reset_verified_id'
+PASSWORD_RESET_PHONE_KEY = 'password_reset_phone_key'
+
+
+def _clear_password_reset_step(request):
+    # Cooldown key sengaja dipertahankan agar halaman "Ganti nomor" tetap
+    # menampilkan timer untuk nomor yang sama.
+    for key in (PASSWORD_RESET_STEP, PASSWORD_RESET_REQUEST_ID, PASSWORD_RESET_VERIFIED_ID):
+        request.session.pop(key, None)
+    request.session.modified = True
+
+
+def _password_reset_phone_key(phone, user=None):
+    if user:
+        return f'user:{user.pk}'
+    return f'phone:{normalize_phone_number(phone)}'
+
+
+def _session_cooldown_remaining(request, phone_key, cooldown_minutes):
+    if not cooldown_minutes:
+        return 0
+    last_key = request.session.get(PASSWORD_RESET_PHONE_KEY)
+    last_sent_at = request.session.get('password_reset_last_sent_at')
+    if not last_sent_at or (phone_key and last_key != phone_key):
+        return 0
+    return max(0, math.ceil(float(last_sent_at) + cooldown_minutes * 60 - timezone.now().timestamp()))
+
+
+def _reset_context(cooldown_minutes, step, form, cooldown_remaining=0, otp_remaining=0):
+    return {
+        'form': form,
+        'step': step,
+        'cooldown_minutes': cooldown_minutes,
+        'cooldown_remaining': max(0, cooldown_remaining),
+        'otp_remaining': max(0, otp_remaining),
+    }
+
+
+def _render_password_reset_phone(request, cooldown_minutes, form=None, cooldown_remaining=0):
+    return render(request, 'accounts/password_reset.html', _reset_context(
+        cooldown_minutes,
+        'phone',
+        form or PasswordResetPhoneForm(),
+        cooldown_remaining=cooldown_remaining,
+    ))
+
+
+def _legacy_password_reset_confirmation(request):
+    """Kompatibilitas untuk POST lama; UI baru tidak menampilkan form gabungan."""
+    form = PasswordResetForm(request.POST)
+    if not form.validate_confirmation():
+        return form, None
+    user = CustomUser.objects.filter(
+        no_hp__in=_phone_candidates(form.cleaned_data['no_hp']),
+        is_active=True,
+    ).first()
+    reset = PasswordResetRequest.objects.filter(user=user, used_at__isnull=True).first() if user else None
+    if not reset or not reset.is_valid or not check_password(form.cleaned_data['otp'], reset.otp_hash):
+        if reset:
+            reset.attempts += 1
+            reset.save(update_fields=['attempts'])
+        form.add_error('otp', 'OTP salah atau sudah kedaluwarsa.')
+        return form, None
+    return form, reset
+
+
 def password_reset_view(request):
-    form = PasswordResetForm(request.POST or None)
+    """Wizard lupa password: nomor HP -> OTP -> password baru."""
     cooldown_minutes = max(0, SystemConfig.get_int('PASSWORD_RESET_COOLDOWN_MINUTES', 3))
+
+    if request.method == 'GET' and request.GET.get('ganti_nomor') == '1':
+        _clear_password_reset_step(request)
+        return redirect('accounts:password_reset')
+
+    step = request.session.get(PASSWORD_RESET_STEP, 'phone')
     if request.method == 'POST':
         action = request.POST.get('action')
+
         if action == 'request_otp':
-            if form.validate_request():
+            form = PasswordResetPhoneForm(request.POST)
+            if form.is_valid():
+                phone = form.cleaned_data['no_hp']
                 now = timezone.now()
-                last_sent_at = request.session.get('password_reset_last_sent_at')
-                session_locked_until = None
-                if last_sent_at and cooldown_minutes:
-                    session_locked_until = float(last_sent_at) + (cooldown_minutes * 60)
+                user = CustomUser.objects.filter(
+                    no_hp__in=_phone_candidates(phone),
+                    is_active=True,
+                ).first()
+                phone_key = _password_reset_phone_key(phone, user)
+                remaining = _session_cooldown_remaining(request, phone_key, cooldown_minutes)
 
-                if session_locked_until and now.timestamp() < session_locked_until:
-                    remaining = math.ceil(session_locked_until - now.timestamp())
-                    messages.warning(request, f'Permintaan OTP ditahan sementara. Coba lagi dalam {max(1, math.ceil(remaining / 60))} menit.')
-                else:
-                    user = CustomUser.objects.filter(no_hp__in=_phone_candidates(form.cleaned_data['no_hp']), is_active=True).first()
-                    user_locked_until = None
-                    if user and cooldown_minutes:
-                        last_reset = PasswordResetRequest.objects.filter(user=user).order_by('-created_at').first()
-                        if last_reset:
-                            user_locked_until = last_reset.created_at.timestamp() + (cooldown_minutes * 60)
+                if user and cooldown_minutes:
+                    last_reset = PasswordResetRequest.objects.filter(user=user).order_by('-created_at').first()
+                    if last_reset:
+                        remaining = max(
+                            remaining,
+                            max(0, math.ceil(last_reset.created_at.timestamp() + cooldown_minutes * 60 - now.timestamp())),
+                        )
 
-                    if user_locked_until and now.timestamp() < user_locked_until:
-                        remaining = math.ceil(user_locked_until - now.timestamp())
-                        messages.warning(request, f'Permintaan OTP ditahan sementara. Coba lagi dalam {max(1, math.ceil(remaining / 60))} menit.')
-                    else:
-                        # Simpan cooldown di session juga agar nomor tidak terdaftar
-                        # tetap tidak dapat dipakai untuk spam berulang dari browser yang sama.
-                        request.session['password_reset_last_sent_at'] = now.timestamp()
-                        request.session.modified = True
-                        if user:
-                            otp = f'{secrets.randbelow(1000000):06d}'
-                            PasswordResetRequest.objects.filter(user=user, used_at__isnull=True).update(used_at=now)
-                            PasswordResetRequest.objects.create(
-                                user=user,
-                                otp_hash=make_password(otp),
-                                expires_at=now + timedelta(minutes=10),
-                            )
-                            send_whatsapp_to_user(user, f'Kode reset kata sandi SIPANDU Anda: {otp}. Kode berlaku 10 menit dan jangan diberikan kepada orang lain.')
-                        # Jangan membocorkan apakah nomor terdaftar.
-                        messages.success(request, 'Jika nomor terdaftar, kode OTP sudah dikirim melalui WhatsApp.')
-                        form = PasswordResetForm()
-        elif action == 'confirm_reset':
-            if form.validate_confirmation():
-                user = CustomUser.objects.filter(no_hp__in=_phone_candidates(form.cleaned_data['no_hp']), is_active=True).first()
-                reset = PasswordResetRequest.objects.filter(user=user, used_at__isnull=True).first() if user else None
-                if not reset or not reset.is_valid or not check_password(form.cleaned_data['otp'], reset.otp_hash):
-                    if reset:
-                        reset.attempts += 1
-                        reset.save(update_fields=['attempts'])
-                    form.add_error('otp', 'OTP salah atau sudah kedaluwarsa.')
+                if remaining:
+                    messages.warning(request, 'Permintaan OTP ditahan sementara. Nomor ini sedang dilindungi sampai timer selesai.')
+                    return _render_password_reset_phone(request, cooldown_minutes, form, remaining)
+
+                # Simpan timer untuk nomor yang benar maupun salah agar nomor
+                # yang sama tidak dapat dipakai untuk spam dari browser ini.
+                request.session['password_reset_last_sent_at'] = now.timestamp()
+                request.session[PASSWORD_RESET_PHONE_KEY] = phone_key
+                request.session.modified = True
+
+                _clear_password_reset_step(request)
+                request.session['password_reset_last_sent_at'] = now.timestamp()
+                request.session[PASSWORD_RESET_PHONE_KEY] = phone_key
+                if user:
+                    otp = f'{secrets.randbelow(1000000):06d}'
+                    PasswordResetRequest.objects.filter(user=user, used_at__isnull=True).update(used_at=now)
+                    reset = PasswordResetRequest.objects.create(
+                        user=user,
+                        otp_hash=make_password(otp),
+                        expires_at=now + timedelta(minutes=10),
+                    )
+                    send_whatsapp_to_user(
+                        user,
+                        f'Kode reset kata sandi SIPANDU Anda: {otp}. Kode berlaku 10 menit dan jangan diberikan kepada orang lain.',
+                    )
+                    request.session[PASSWORD_RESET_REQUEST_ID] = reset.pk
+                    request.session[PASSWORD_RESET_STEP] = 'otp'
+                    messages.success(request, 'OTP sudah dikirim ke WhatsApp. Masukkan OTP pada langkah berikutnya.')
+                    request.session.modified = True
+                    return redirect('accounts:password_reset')
+
+                # Jangan membocorkan apakah nomor ada. Nomor lain tetap bisa
+                # dicoba, sedangkan nomor yang sama akan melihat timer.
+                messages.success(request, 'Jika nomor terdaftar, kode OTP sudah dikirim melalui WhatsApp.')
+                return _render_password_reset_phone(request, cooldown_minutes, form, cooldown_minutes * 60)
+
+            return _render_password_reset_phone(request, cooldown_minutes, form)
+
+        if action == 'verify_otp':
+            reset_id = request.session.get(PASSWORD_RESET_REQUEST_ID)
+            reset = PasswordResetRequest.objects.filter(pk=reset_id).select_related('user').first()
+            form = PasswordResetOtpForm(request.POST)
+            if not reset or not reset.is_valid:
+                _clear_password_reset_step(request)
+                messages.error(request, 'Sesi OTP sudah kedaluwarsa. Silakan mulai lagi dengan nomor WhatsApp.')
+                return _render_password_reset_phone(request, cooldown_minutes)
+            if form.is_valid():
+                if not check_password(form.cleaned_data['otp'], reset.otp_hash):
+                    reset.attempts += 1
+                    reset.save(update_fields=['attempts'])
+                    if not reset.is_valid:
+                        _clear_password_reset_step(request)
+                        messages.error(request, 'Batas percobaan OTP tercapai. Silakan minta OTP baru setelah timer selesai.')
+                        return _render_password_reset_phone(request, cooldown_minutes)
+                    form.add_error('otp', 'OTP salah. Silakan periksa kembali kode WhatsApp Anda.')
                 else:
-                    user.set_password(form.cleaned_data['password'])
-                    user.save(update_fields=['password'])
-                    reset.used_at = timezone.now()
-                    reset.save(update_fields=['used_at'])
-                    messages.success(request, 'Kata sandi berhasil diubah. Silakan masuk dengan email dan kata sandi baru.')
-                    return redirect('accounts:login')
-    return render(request, 'accounts/password_reset.html', {'form': form, 'cooldown_minutes': cooldown_minutes})
+                    request.session[PASSWORD_RESET_VERIFIED_ID] = reset.pk
+                    request.session[PASSWORD_RESET_STEP] = 'password'
+                    request.session.modified = True
+                    return redirect('accounts:password_reset')
+
+            otp_remaining = max(0, math.ceil((reset.expires_at - timezone.now()).total_seconds()))
+            return render(request, 'accounts/password_reset.html', _reset_context(
+                cooldown_minutes, 'otp', form,
+                cooldown_remaining=_session_cooldown_remaining(request, None, cooldown_minutes),
+                otp_remaining=otp_remaining,
+            ))
+
+        if action == 'save_password':
+            reset_id = request.session.get(PASSWORD_RESET_VERIFIED_ID)
+            reset = PasswordResetRequest.objects.filter(pk=reset_id).select_related('user').first()
+            form = PasswordResetNewPasswordForm(request.POST)
+            if not reset or not reset.is_valid or not reset.user or not reset.user.is_active:
+                _clear_password_reset_step(request)
+                messages.error(request, 'Sesi pemulihan sudah kedaluwarsa. Silakan mulai lagi.')
+                return _render_password_reset_phone(request, cooldown_minutes)
+            if form.is_valid():
+                reset.user.set_password(form.cleaned_data['password'])
+                reset.user.save(update_fields=['password'])
+                reset.used_at = timezone.now()
+                reset.save(update_fields=['used_at'])
+                _clear_password_reset_step(request)
+                request.session.pop('password_reset_last_sent_at', None)
+                request.session.pop(PASSWORD_RESET_PHONE_KEY, None)
+                request.session.modified = True
+                messages.success(request, 'Kata sandi berhasil diubah. Silakan masuk dengan email dan kata sandi baru.')
+                return redirect('accounts:login')
+            return render(request, 'accounts/password_reset.html', _reset_context(
+                cooldown_minutes, 'password', form,
+                cooldown_remaining=_session_cooldown_remaining(request, None, cooldown_minutes),
+            ))
+
+        # Tetap dukung POST lama agar sesi pengguna yang masih membuka halaman
+        # versi sebelumnya tidak rusak.
+        if action == 'confirm_reset' or (not action and request.POST.get('otp')):
+            form, reset = _legacy_password_reset_confirmation(request)
+            if reset:
+                reset.user.set_password(form.cleaned_data['password'])
+                reset.user.save(update_fields=['password'])
+                reset.used_at = timezone.now()
+                reset.save(update_fields=['used_at'])
+                messages.success(request, 'Kata sandi berhasil diubah. Silakan masuk dengan email dan kata sandi baru.')
+                return redirect('accounts:login')
+            return _render_password_reset_phone(request, cooldown_minutes, form)
+
+    if step == 'otp':
+        reset = PasswordResetRequest.objects.filter(pk=request.session.get(PASSWORD_RESET_REQUEST_ID)).first()
+        if reset and reset.is_valid:
+            return render(request, 'accounts/password_reset.html', _reset_context(
+                cooldown_minutes, 'otp', PasswordResetOtpForm(),
+                cooldown_remaining=_session_cooldown_remaining(request, None, cooldown_minutes),
+                otp_remaining=max(0, math.ceil((reset.expires_at - timezone.now()).total_seconds())),
+            ))
+        _clear_password_reset_step(request)
+        messages.warning(request, 'Sesi OTP sudah kedaluwarsa. Silakan minta OTP baru.')
+    elif step == 'password':
+        reset = PasswordResetRequest.objects.filter(pk=request.session.get(PASSWORD_RESET_VERIFIED_ID)).first()
+        if reset and reset.is_valid:
+            return render(request, 'accounts/password_reset.html', _reset_context(
+                cooldown_minutes, 'password', PasswordResetNewPasswordForm(),
+            ))
+        _clear_password_reset_step(request)
+        messages.warning(request, 'Sesi pemulihan sudah kedaluwarsa. Silakan mulai lagi.')
+
+    return _render_password_reset_phone(
+        request,
+        cooldown_minutes,
+        cooldown_remaining=_session_cooldown_remaining(request, None, cooldown_minutes),
+    )
 
 
 @admin_required

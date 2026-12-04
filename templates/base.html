@@ -146,6 +146,14 @@
                             </li>
                         {% endif %}
 
+                        {% if user.is_rt_rw or user.is_sekdes or user.is_kades %}
+                            <li class="nav-item">
+                                <a class="nav-link text-white-50" href="{% url 'surat:admin_daftar_surat' %}">
+                                    <i class="bi bi-award me-1"></i> Surat Terbit
+                                </a>
+                            </li>
+                        {% endif %}
+
                         {% if user.is_sekdes or user.is_kades or user.is_admin_desa %}
                             <li class="nav-item">
                                 <a class="nav-link text-white-50" href="{% url 'core:laporan_pelayanan' %}">

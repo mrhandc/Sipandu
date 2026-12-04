@@ -324,3 +324,75 @@ class PasswordResetForm(forms.Form):
             if not self.cleaned_data.get(name):
                 self.add_error(name, message)
         return not self.errors
+
+
+class PasswordResetPhoneForm(forms.Form):
+    """Langkah 1: hanya meminta nomor WhatsApp."""
+
+    no_hp = forms.CharField(
+        label='Nomor WhatsApp terdaftar',
+        widget=forms.TextInput(attrs={
+            'class': 'form-control',
+            'placeholder': '08xxxxxxxxxx',
+            'autocomplete': 'tel',
+            'inputmode': 'tel',
+        }),
+    )
+
+    def clean_no_hp(self):
+        value = self.cleaned_data['no_hp'].strip()
+        validate_indonesia_phone(value)
+        return value
+
+
+class PasswordResetOtpForm(forms.Form):
+    """Langkah 2: validasi OTP tanpa meminta nomor HP lagi."""
+
+    otp = forms.CharField(
+        label='Kode OTP WhatsApp',
+        min_length=6,
+        max_length=6,
+        widget=forms.TextInput(attrs={
+            'class': 'form-control',
+            'inputmode': 'numeric',
+            'autocomplete': 'one-time-code',
+            'placeholder': '6 digit kode',
+        }),
+    )
+
+    def clean_otp(self):
+        value = self.cleaned_data['otp'].strip()
+        if not value.isdigit() or len(value) != 6:
+            raise ValidationError('OTP harus berupa 6 digit angka.')
+        return value
+
+
+class PasswordResetNewPasswordForm(forms.Form):
+    """Langkah 3: membuat kata sandi baru setelah OTP valid."""
+
+    password = forms.CharField(
+        label='Kata sandi baru',
+        min_length=6,
+        widget=forms.PasswordInput(attrs={
+            'class': 'form-control',
+            'autocomplete': 'new-password',
+        }),
+    )
+    password_confirm = forms.CharField(
+        label='Ulangi kata sandi baru',
+        widget=forms.PasswordInput(attrs={
+            'class': 'form-control',
+            'autocomplete': 'new-password',
+        }),
+    )
+
+    def clean(self):
+        cleaned = super().clean()
+        if cleaned.get('password') and cleaned.get('password_confirm') and cleaned['password'] != cleaned['password_confirm']:
+            self.add_error('password_confirm', 'Konfirmasi kata sandi tidak cocok.')
+        if cleaned.get('password'):
+            try:
+                validate_password(cleaned['password'])
+            except ValidationError as exc:
+                self.add_error('password', exc)
+        return cleaned

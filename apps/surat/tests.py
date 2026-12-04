@@ -1,6 +1,7 @@
 from datetime import timedelta
 from django.test import TestCase
 from django.utils import timezone
+from django.urls import reverse
 from apps.accounts.models import CustomUser, Wilayah
 from apps.surat.models import JenisSurat, Surat, LetterNumberSequence
 from apps.pengajuan.models import Pengajuan
@@ -67,3 +68,28 @@ class SuratBusinessLogicTest(TestCase):
         surat.update_expiration_status()
         self.assertEqual(surat.status_surat, Surat.StatusSurat.KEDALUWARSA)
         self.assertFalse(surat.is_currently_valid)
+
+    def test_petugas_dapat_melihat_surat_terbit(self):
+        terbitkan_surat_digital(self.pengajuan, request_host="testserver")
+        for index, role in enumerate([
+            CustomUser.Role.RT_RW,
+            CustomUser.Role.SEKDES,
+            CustomUser.Role.KADES,
+        ], start=1):
+            petugas = CustomUser.objects.create_user(
+                username=f"petugas_{index}",
+                password="password123",
+                role=role,
+                status_akun=CustomUser.StatusAkun.AKTIF,
+            )
+            self.client.force_login(petugas)
+            response = self.client.get(reverse('surat:admin_daftar_surat'))
+            self.assertEqual(response.status_code, 200)
+            self.client.logout()
+
+    def test_pdf_boleh_ditampilkan_di_modal_dengan_sameorigin(self):
+        surat = terbitkan_surat_digital(self.pengajuan, request_host="testserver")
+        self.client.force_login(self.warga)
+        response = self.client.get(reverse('surat:download_pdf', args=[surat.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response['X-Frame-Options'], 'SAMEORIGIN')

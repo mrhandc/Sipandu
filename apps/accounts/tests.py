@@ -168,7 +168,7 @@ class PasswordResetFlowTests(TestCase):
         self.assertContains(response, 'Pulihkan Kata Sandi')
 
         payload = {'action': 'request_otp', 'no_hp': '081234567890'}
-        response = self.client.post('/accounts/lupa-password/', payload)
+        response = self.client.post('/accounts/lupa-password/', payload, follow=True)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(PasswordResetRequest.objects.filter(user=self.user).count(), 1)
         send_whatsapp.assert_called_once()
@@ -177,6 +177,37 @@ class PasswordResetFlowTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(PasswordResetRequest.objects.filter(user=self.user).count(), 1)
         self.assertContains(response, 'ditahan sementara')
+
+    @patch('apps.accounts.views.send_whatsapp_to_user')
+    def test_password_reset_wizard_does_not_ask_phone_again(self, send_whatsapp):
+        response = self.client.post('/accounts/lupa-password/', {
+            'action': 'request_otp',
+            'no_hp': '081234567890',
+        }, follow=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Verifikasi OTP')
+        self.assertNotContains(response, 'Nomor WhatsApp terdaftar')
+
+        reset = PasswordResetRequest.objects.get(user=self.user)
+        reset.otp_hash = make_password('123456')
+        reset.save(update_fields=['otp_hash'])
+
+        response = self.client.post('/accounts/lupa-password/', {
+            'action': 'verify_otp',
+            'otp': '123456',
+        }, follow=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Simpan kata sandi baru')
+        self.assertNotContains(response, 'Nomor WhatsApp terdaftar')
+
+        response = self.client.post('/accounts/lupa-password/', {
+            'action': 'save_password',
+            'password': 'wizard-password-123',
+            'password_confirm': 'wizard-password-123',
+        })
+        self.assertRedirects(response, '/accounts/login/')
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password('wizard-password-123'))
 
     def test_valid_otp_changes_password(self):
         reset = PasswordResetRequest.objects.create(

@@ -8,18 +8,22 @@ __pycache__/
 *.py[cod]
 *$py.class
 *.pyo
+.ipynb_checkpoints/
 
 # Virtual environments
 venv/
 .venv/
 env/
 ENV/
+venv_backup/
 
 # Django generated files
 *.log
 local_settings.py
-db.sqlite3
-db.sqlite3-journal
+*.sqlite3
+*.sqlite3-journal
+*.sqlite3-wal
+*.sqlite3-shm
 staticfiles/
 
 # Uploaded documents, identity images, and generated PDFs
@@ -27,9 +31,9 @@ staticfiles/
 media/*
 !media/.gitkeep
 
-# Local OCR samples can contain identity data and must never be committed.
-tmp/ktp_samples/
-tmp/paddlex_cache/
+# Local temporary files, OCR samples, and model caches must never be committed.
+tmp/*
+!tmp/.gitkeep
 
 # Test and coverage artifacts
 .coverage
@@ -64,4 +68,13 @@ dist/
 *.egg-info/
 pip-wheel-metadata/
 *.whl
+
+# Local certificates, private keys, and editor swap files
+*.pem
+*.key
+*.p12
+*.pfx
+*.swp
+*.swo
+*~
 

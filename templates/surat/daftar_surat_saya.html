@@ -49,11 +49,12 @@
                     </div>
 
                     <div class="mt-auto d-flex gap-2">
-                        {% if s.file_pdf %}
-                            <a href="{% url 'surat:download_pdf' s.id %}" class="btn btn-primary btn-sm flex-grow-1">
-                                <i class="bi bi-download me-1"></i> Unduh PDF
-                            </a>
-                        {% endif %}
+                        <button type="button" class="btn btn-primary btn-sm flex-grow-1" data-bs-toggle="modal" data-bs-target="#previewSurat{{ s.pk }}">
+                            <i class="bi bi-eye me-1"></i> Lihat PDF
+                        </button>
+                        <a href="{% url 'surat:download_pdf' s.id %}" class="btn btn-outline-primary btn-sm" title="Buat dan unduh PDF terbaru">
+                            <i class="bi bi-download"></i>
+                        </a>
                         <a href="{% url 'surat:verifikasi_publik' s.kode_verifikasi %}" target="_blank" class="btn btn-outline-secondary btn-sm" title="Periksa Keaslian QR">
                             <i class="bi bi-qr-code-scan"></i> Cek QR
                         </a>
@@ -69,4 +70,19 @@
         </div>
     {% endfor %}
 </div>
+{% for s in surat_list %}
+<div class="modal fade" id="previewSurat{{ s.pk }}" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">{{ s.nomor_surat }}</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+            </div>
+            <div class="modal-body p-0">
+                <iframe src="{% url 'surat:download_pdf' s.pk %}" style="width:100%;height:80vh;border:0" title="Pratinjau PDF surat"></iframe>
+            </div>
+        </div>
+    </div>
+</div>
+{% endfor %}
 {% endblock %}
